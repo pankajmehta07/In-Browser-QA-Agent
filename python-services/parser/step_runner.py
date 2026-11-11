@@ -1,12 +1,13 @@
 import time
+import hashlib
 from urllib.parse import urlsplit
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
-from parser.models import ParsedStep, StepExecutionResult, RunResult
+from parser.models import ActionScope, ParsedStep, StepExecutionResult, RunResult
 from utils.logger import log_info, log_success, log_error, log_warning
 
 from core.root_cause import explain_failure, RootCause
-from core.resolver import resolve_button, ResolutionResult, find_interactive_locator
+from core.resolver import resolve_button, find_interactive_locator, resolve_scope
 from core.page_monitor import wait_for_page_change
 
 
@@ -30,15 +31,45 @@ class _UnresolvedElementError(Exception):
         self.target = target
 
 
+class RepeatedClickError(Exception):
+    """A guarded click was already attempted in the same control/form context."""
+
+
+async def _click_fingerprint(locator: Locator) -> str:
+    # Compare control/form identity and inputs, not transient spinners or page text.
+    context = await locator.evaluate("""element => {
+        function identity(node) {
+            if (!node) return null;
+            const parts = [];
+            for (let current = node; current && current.nodeType === 1; current = current.parentElement) {
+                if (current.id) { parts.unshift("id:" + current.id); break; }
+                parts.unshift(current.tagName + ":" +
+                    [...current.parentElement?.children || []].indexOf(current));
+            }
+            return parts.join("/");
+        }
+        const dialog = element.closest("dialog,[role=dialog],[role=alertdialog]");
+        const form = element.form || element.closest("form,[role=form]") || dialog;
+        const inputs = form ? [...form.querySelectorAll("input,textarea,select")]
+            .filter(field => !["hidden","submit","button","reset"].includes(field.type))
+            .map(field => [identity(field), field.value, field.checked,
+                field.selectedOptions ? [...field.selectedOptions].map(option => option.value) : null]) : [];
+        return JSON.stringify([location.href, identity(element), identity(dialog), identity(form), inputs]);
+    }""")
+    return hashlib.sha256(context.encode("utf-8")).hexdigest()
+
+
 async def run_steps(
     page: Page,
     steps: list[ParsedStep],
     allow_llm_fallback: bool = True,
+    attempted_clicks: set[str] | None = None,
 ) -> tuple[RunResult, RootCause | None]:
     """
     Execute a list of ParsedStep objects against a loaded Playwright page.
     Stops execution at the first failed step.
     Returns (RunResult, RootCause | None).
+    When a click guard is supplied, raises RepeatedClickError before a duplicate click.
     """
     log_info(f"Running {len(steps)} steps...")
 
@@ -47,7 +78,7 @@ async def run_steps(
 
     for index, step in enumerate(steps, start=1):
         log_info(f"  [{index}/{len(steps)}] {step.action} → {step.target}")
-        result = await _execute_step(page, step, index, allow_llm_fallback)
+        result = await _execute_step(page, step, index, allow_llm_fallback, attempted_clicks)
         results.append(result)
 
         if result.status == "passed":
@@ -95,24 +126,26 @@ async def _execute_step(
     step: ParsedStep,
     step_number: int,
     allow_llm_fallback: bool = True,
+    attempted_clicks: set[str] | None = None,
 ) -> StepExecutionResult:
     """
     Route a single ParsedStep to its handler.
-    Always returns a StepExecutionResult — never throws.
+    Returns a StepExecutionResult, except for a click blocked by the optional repeat guard.
     """
     start = time.time()
 
     try:
+        root = await resolve_scope(page, step.scope)
         if step.action == "goto":
-            extra = await _action_goto(page, step.target, allow_llm_fallback)
+            extra = await _action_goto(page, step.target, allow_llm_fallback, step.scope)
         elif step.action == "type":
-            extra = await _action_type(page, step.target, step.value or "")
+            extra = await _action_type(root, step.target, step.value or "")
         elif step.action == "click":
-            extra = await _action_click(page, step.target, allow_llm_fallback)
+            extra = await _action_click(page, step.target, allow_llm_fallback, step.scope, attempted_clicks)
         elif step.action == "check_visible":
-            extra = await _action_check_visible(page, step.target)
+            extra = await _action_check_visible(root, step.target)
         elif step.action == "check_contains":
-            extra = await _action_check_contains(page, step.target, step.value or "")
+            extra = await _action_check_contains(root, step.target, step.value or "")
         elif step.action == "wait_for_change":
             extra = await _action_wait_for_change(page, step.value)
         else:
@@ -127,9 +160,12 @@ async def _execute_step(
             value=step.value,
             status="passed",
             duration_ms=duration_ms,
+            scope=step.scope,
             **extra,
         )
 
+    except RepeatedClickError:
+        raise
     except _UnresolvedElementError as error:
         # element not found after all tiers 
         duration_ms = int((time.time() - start) * 1000)
@@ -141,6 +177,7 @@ async def _execute_step(
             status="failed",
             duration_ms=duration_ms,
             error=str(error),
+            scope=step.scope,
             resolution_strategy="unresolved",
             confidence=0.0,
             old_selector=f'role=button[name="{step.target}"]',
@@ -158,6 +195,7 @@ async def _execute_step(
             status="failed",
             duration_ms=duration_ms,
             error=str(error),
+            scope=step.scope,
         )
 
 
@@ -167,23 +205,27 @@ async def _action_goto(
     page: Page,
     target: str,
     allow_llm_fallback: bool = True,
+    scope: ActionScope | None = None,
 ) -> dict:
     """Open a URL or activate a named navigation button or link."""
     url = urlsplit(target)
     if url.scheme in ("http", "https") and url.netloc:
+        if scope is not None:
+            raise ValueError("URL navigation cannot be scoped to a container.")
         await page.goto(target, wait_until="domcontentloaded")
         return {"selector_used": target}
 
     normalized = target.strip().lower()
     heading_text = GOTO_TARGETS.get(normalized, target)
 
-    heading = page.get_by_role("heading", name=heading_text, exact=True).first
+    root = await resolve_scope(page, scope)
+    heading = root.get_by_role("heading", name=heading_text, exact=True).first
     if await heading.is_visible():
         return {"selector_used": f'role=heading[name="{heading_text}"]'}
-    return await _action_click(page, target, allow_llm_fallback)
+    return await _action_click(page, target, allow_llm_fallback, scope)
 
 
-async def _action_type(page: Page, target: str, value: str) -> dict:
+async def _action_type(page: Page | Locator, target: str, value: str) -> dict:
     """
     Find a field by its label and fill it with value.
     """
@@ -199,6 +241,8 @@ async def _action_click(
     page: Page,
     target: str,
     allow_llm_fallback: bool = True,
+    scope: ActionScope | None = None,
+    attempted_clicks: set[str] | None = None,
 ) -> dict:
     """
     Click a button or link using the full resolver pipeline.
@@ -207,21 +251,23 @@ async def _action_click(
     Tier 3 — similarity
     Tier 4 — LLM stub
     """
-    resolution = await resolve_button(page, target, allow_llm_fallback)
-
+    resolution = await resolve_button(page, target, allow_llm_fallback, scope=scope)
     if not resolution.resolved_name:
         raise _UnresolvedElementError(
-            target=target,
-            message=(
-                f'Could not resolve button or link "{target}" '
-                f'after {len(resolution.attempts)} tier(s). '
-                f'Strategy: {resolution.resolution_strategy}.'
-            ),
+            target, f'Could not resolve button or link "{target}" after {len(resolution.attempts)} tier(s). '
+            f'Strategy: {resolution.resolution_strategy}.',
         )
-
-    locator = await find_interactive_locator(
-        page, resolution.resolved_role, resolution.resolved_name
-    )
+    root = await resolve_scope(page, scope)
+    locator = await find_interactive_locator(root, resolution.resolved_role, resolution.resolved_name)
+    if attempted_clicks is not None:
+        fingerprint = await _click_fingerprint(locator)
+        if fingerprint in attempted_clicks:
+            raise RepeatedClickError(
+                "That click was already attempted against the same control and unchanged form inputs. "
+                "Inspect the previous outcome; do not repeat a pending or successful submission. "
+                "Use an observed scope for a different control, or correct inputs after validation failure."
+            )
+        attempted_clicks.add(fingerprint)
     await locator.click()
 
     return {
@@ -234,7 +280,7 @@ async def _action_click(
     }
 
 
-async def _action_check_visible(page: Page, target: str) -> dict:
+async def _action_check_visible(page: Page | Locator, target: str) -> dict:
     """
     Assert that text or a heading matching target is visible on the page.
     """
@@ -255,7 +301,7 @@ async def _action_check_visible(page: Page, target: str) -> dict:
     return {"selector_used": f'text="{target}"'}
 
 
-async def _action_check_contains(page: Page, target: str, value: str) -> dict:
+async def _action_check_contains(page: Page | Locator, target: str, value: str) -> dict:
     """
     Assert that a field identified by label contains the expected value.
     """

@@ -354,7 +354,9 @@ docker compose run --rm --no-deps python-services python cli/run.py run-natural-
 
 The Python CLI uses an LLM to work toward a natural-language question or QA goal.
 It sends page text, interactive elements, discovered link destinations, and
-action feedback to the model, executes one action, then reads the page and replans.
+action feedback to the model, executes a page-local action plan, then reads the
+page and replans. Navigation or opening a dialog ends the batch early so the
+model can inspect fresh evidence before continuing.
 The free tiers of three providers are supported, called through the
 [LiteLLM](https://docs.litellm.ai/) router:
 
@@ -411,9 +413,9 @@ stopping reason. If no valid summary is returned, it explicitly warns that the
 task may be incomplete. Budgets reset for each user instruction in the REPL.
 
 The model plans actions for the current page, and the CLI executes them
-locally without another model request while the page remains unchanged. It asks
-for fresh evidence after navigation, a visible page-state change, or an action
-failure. The CLI uses exact, approved, and accessibility-similarity selector
+locally without another model request between steps. Navigation, opening a dialog,
+or an action failure ends the batch early; other observed page changes are
+reviewed after the batch. The CLI uses exact, approved, and accessibility-similarity selector
 resolution for those batches, without its separate LLM selector fallback. The
 interactive CLI retains visited-page evidence and recent actions between user
 instructions. Research navigation is limited to observed HTTP(S) links or a URL

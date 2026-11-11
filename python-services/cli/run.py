@@ -20,7 +20,7 @@ from extractors.accessibility import extract_accessibility_tree
 from parser.llm_output_parser import parse_llm_output
 from parser.llm_client import PROVIDERS, set_provider
 from parser.natural_language import respond_to_instruction
-from parser.step_runner import run_steps
+from parser.step_runner import RepeatedClickError, run_steps
 
 from utils.logger import log_step, log_success, log_error, log_info, log_warning, console
 from utils.printer import print_page_content, print_accessibility_snapshot, print_audit_report, print_parse_result, print_run_result, print_root_cause, print_classified_result
@@ -231,6 +231,7 @@ async def process_natural_language_instruction(
     session_actions: list[dict] = session_state.setdefault("actions", [])
     action_history: list[dict] = []
     attempted_actions: set[tuple] = set()
+    attempted_clicks: set[str] = set()
     known_urls = set(evidence) | {session.page.url}
     explicit_url = extract_instruction_url(instruction)
     if explicit_url:
@@ -372,6 +373,7 @@ async def process_natural_language_instruction(
         plan_failed = False
         events_seen = False
         navigated = False
+        dialog_opened = False
         batch_start = len(action_history)
         log_info(f"Executing '{response.kind}' plan with {len(parse_result.steps)} validated steps.")
         state_before = PageState(session.page.url, page_title, page_text, snapshot)
@@ -392,18 +394,24 @@ async def process_natural_language_instruction(
                 break
 
             url_before = session.page.url
-            fingerprint = (url_before, step.action, step.target, step.value)
-            if fingerprint in attempted_actions and step.action != "wait_for_change":
-                feedback = "That action was already attempted on this page. Choose another observed route or finish honestly."
+            fingerprint = (url_before, step.action, step.target, step.value, step.scope)
+            if fingerprint in attempted_actions and step.action not in ("click", "wait_for_change"):
+                feedback = "That action was already attempted in this scope on this page. Choose another observed route or finish honestly."
                 log_warning(f"Plan step {step_index} blocked before execution: {feedback}")
                 plan_failed = True
                 break
             attempted_actions.add(fingerprint)
 
             log_info(f"Agent action {len(action_history) + 1}/{MAX_TOTAL_ACTIONS}: {step.action} {step.target}")
-            run_result, root_cause = await run_steps(
-                session.page, [step], allow_llm_fallback=False,
-            )
+            try:
+                run_result, root_cause = await run_steps(
+                    session.page, [step], allow_llm_fallback=False, attempted_clicks=attempted_clicks,
+                )
+            except RepeatedClickError as error:
+                feedback = str(error)
+                log_warning(f"Plan step {step_index} blocked before execution: {feedback}")
+                plan_failed = True
+                break
             await monitor.settle()
             print_run_result(run_result)
 
@@ -412,6 +420,7 @@ async def process_natural_language_instruction(
                 state_after = await _capture_page_state(session.page)
                 if state_after is not None:
                     observation["page_changes"] = diff_page_states(state_before, state_after)
+                    dialog_opened = bool(observation["page_changes"].get("dialogs_opened"))
                     state_before = state_after
                     evidence[session.page.url] = {
                         "url": state_after.url,
@@ -446,7 +455,9 @@ async def process_natural_language_instruction(
                 feedback = (
                     f"The last action ({failed.action} {failed.target!r}) failed with this browser error: "
                     f"{_clean_browser_error(failed.error or 'unknown error')}. Replan from the fresh page evidence "
-                    "and do not repeat the identical action. If the error lists several matching elements "
+                    "and do not repeat the same control in unchanged relevant state. If identically named "
+                    "controls exist in different containers, use an observed dialog/form scope. "
+                    "If the error lists several matching elements "
                     "(strict mode violation), retarget the intended one by its exact, distinguishing accessible "
                     "name (for example the field 'Your password' rather than the shared word 'Password'). If "
                     "the element is missing, hidden, or disabled, choose another observed control, wait_for_change, "
@@ -460,6 +471,14 @@ async def process_natural_language_instruction(
                 page_changed = True
                 navigated = True
                 break
+            if dialog_opened:
+                feedback = (
+                    "A dialog opened. Inspect its fresh controls and observed scopes before planning more actions. "
+                    "The remaining steps of the previous plan were not executed."
+                )
+                log_info("Dialog opened; replanning from fresh evidence before using its controls.")
+                page_changed = True
+                break
 
             if observation.get("page_changes") or observation.get("invalid_fields"):
                 page_changed = True
@@ -471,6 +490,7 @@ async def process_natural_language_instruction(
         batch_reason = (
             "an action failed or was blocked" if plan_failed
             else "navigation requires fresh page evidence" if navigated
+            else "a dialog opened and requires fresh page evidence" if dialog_opened
             else "all planned steps were executed"
         )
         log_info(
@@ -481,7 +501,7 @@ async def process_natural_language_instruction(
             "check_visible", "check_contains",
         )
         needs_verification = (
-            response.kind == "test" and not (plan_failed or navigated)
+            response.kind == "test" and not (plan_failed or navigated or dialog_opened)
             and (page_changed or events_seen or not ended_with_assertion)
         )
         if needs_verification:
@@ -501,7 +521,7 @@ async def process_natural_language_instruction(
                     "was observed."
                 )
         if page_changed or plan_failed or events_seen or needs_verification:
-            if not (plan_failed or navigated):
+            if not (plan_failed or navigated or dialog_opened):
                 log_info("Requesting outcome verification from the LLM using the action observations.")
             continue
         if response.kind == "browse":
@@ -538,9 +558,10 @@ def _log_observation(observation: dict):
     for item in changes.get("elements_changed", []):
         details = ", ".join(
             f"{field}: {item[field]['from']!r} -> {item[field]['to']!r}"
-            for field in ("name", "disabled", "visible") if field in item
+            for field in ("name", "disabled", "visible") if isinstance(item.get(field), dict)
         )
-        log_info(f"Observed {item['role']} '{item['name']}' change ({details})")
+        name = item["name"]["from"] if isinstance(item["name"], dict) else item["name"]
+        log_info(f"Observed {item['role']} '{name}' change ({details})")
     for line in changes.get("text_added", []):
         log_info(f"Observed new text: {line}")
     for field in observation.get("invalid_fields", []):

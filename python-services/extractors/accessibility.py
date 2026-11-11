@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from playwright.async_api import Page
+from playwright.async_api import Locator, Page
+from parser.models import ActionScope
 
 from utils.logger import log_info, log_success, log_error
 
@@ -42,6 +43,7 @@ class AccessibilityNode:
     # source
     source: str                 # button | link | input | select
     href: str | None = None
+    scope: ActionScope | None = None
 
 
 @dataclass
@@ -51,9 +53,12 @@ class AccessibilitySnapshot:
     by_role: dict[str, int] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)
     nodes: list[AccessibilityNode] = field(default_factory=list)
+    containers: list[ActionScope] = field(default_factory=list)
 
 
-async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None:
+async def extract_accessibility_tree(
+    page: Page, root: Locator | None = None,
+) -> AccessibilitySnapshot | None:
     """
     Extract accessibility tree for all interactive elements —
     buttons, links, inputs, selects — with full ARIA attributes.
@@ -61,8 +66,9 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
     log_info("Extracting accessibility tree...")
 
     try:
-        raw_nodes = await page.evaluate("""
-            () => {
+        script = """
+            root => {
+                const context = root || document;
                 // ── helpers ───────────────────────────────────────────────
 
                 function resolveText(id) {
@@ -192,7 +198,13 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
                 }
 
                 function extractNodes(selector, source) {
-                    return Array.from(document.querySelectorAll(selector)).map(el => {
+                    return Array.from(context.querySelectorAll(selector)).map(el => {
+                        const container = el.closest("dialog,[role=dialog],[role=alertdialog]")
+                            || el.closest("form,[role=form]");
+                        const scope = container ? {
+                            role: container.getAttribute("role") || (container.tagName === "DIALOG" ? "dialog" : "form"),
+                            name: container.getAttribute("aria-label") || resolveDescribedBy(container.getAttribute("aria-labelledby")) || "",
+                        } : null;
                         return {
                             tag:        el.tagName.toLowerCase(),
                             role:       getRole(el),
@@ -205,6 +217,7 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
                             aria:       getAriaAttributes(el),
                             href:       el.hasAttribute("href") ? el.href : null,
                             source,
+                            scope,
                         };
                     });
                 }
@@ -220,14 +233,23 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
 
                 // deduplicate by selector + role
                 const seen = new Set();
-                return nodes.filter(node => {
-                    const key = `${node.role}::${node.selector}::${node.name}::${node.href || ""}::${node.visible}`;
+                const uniqueNodes = nodes.filter(node => {
+                    const key = `${node.role}::${node.selector}::${node.name}::${node.href || ""}::${node.visible}::${JSON.stringify(node.scope)}`;
                     if (seen.has(key)) return false;
                     seen.add(key);
                     return true;
                 });
+                const containers = [...context.querySelectorAll("dialog,[role=dialog],[role=alertdialog],form,[role=form]")]
+                    .filter(isVisible)
+                    .map(el => ({
+                        role: el.getAttribute("role") || (el.tagName === "DIALOG" ? "dialog" : "form"),
+                        name: el.getAttribute("aria-label") || resolveDescribedBy(el.getAttribute("aria-labelledby")) || "",
+                    }));
+                return {nodes: uniqueNodes, containers};
             }
-        """)
+        """
+        raw = await root.evaluate(script) if root is not None else await page.evaluate(script)
+        raw_nodes = raw["nodes"]
 
         # ── build dataclasses ─────────────────────────────────────────────
 
@@ -250,6 +272,7 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
             nodes.append(AccessibilityNode(
                 tag=r["tag"],
                 role=r["role"],
+                scope=ActionScope(**r["scope"]) if r["scope"] else None,
                 name=r["name"],
                 selector=r["selector"],
                 element_id=r["element_id"],
@@ -277,6 +300,7 @@ async def extract_accessibility_tree(page: Page) -> AccessibilitySnapshot | None
             by_role=by_role,
             issues=issues,
             nodes=nodes,
+            containers=[ActionScope(**container) for container in raw["containers"]],
         )
 
     except Exception as error:

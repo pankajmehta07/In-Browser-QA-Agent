@@ -1,6 +1,6 @@
 import copy
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from extractors.accessibility import AccessibilitySnapshot, AccessibilityNode
 from parser.llm_client import budgeted_completion, estimate_input_tokens, get_provider
@@ -11,7 +11,9 @@ SYSTEM_PROMPT = """You are a concise website research assistant and QA agent. Wo
 
 For website questions, answer only when the supplied current or previously visited page evidence supports the answer. If information is missing, follow a relevant observed link and inspect the destination. For questions about people or roles, consider links such as People, Staff, Faculty, Administration, About, or Contact when available. Interpret abbreviations using page evidence. Do not conclude that information is absent merely because it is missing from the homepage. Explore promising unvisited links first. Never invent people, roles, URLs, or facts.
 
-For requests to test or interact, infer the necessary setup, navigation, interaction, and assertions. Return a page-local sequence of supported actions grounded in the current evidence and user instruction. Runtime limits are supplied in agent progress: max_total_actions applies across all plans for this user instruction, max_steps_per_plan limits each response, and remaining_actions is the unused total budget. Each plan must contain at least one step and no more than the smaller of max_steps_per_plan and remaining_actions. Split longer tasks into multiple page-local plans; completing one plan does not necessarily complete the user's goal. The sequence runs without model feedback between actions, so do not include actions that depend on unseen results or controls. End the sequence at navigation; the agent will inspect the destination before planning further actions. Avoid repeating completed or failed identical actions. Say when the goal cannot be completed with the available evidence or supported actions.
+For requests to test or interact, infer the necessary setup, navigation, interaction, and assertions. Return a page-local sequence of supported actions grounded in the current evidence and user instruction. Runtime limits are supplied in agent progress: max_total_actions applies across all plans for this user instruction, max_steps_per_plan limits each response, and remaining_actions is the unused total budget. Each plan must contain at least one step and no more than the smaller of max_steps_per_plan and remaining_actions. Split longer tasks into multiple page-local plans; completing one plan does not necessarily complete the user's goal. The sequence runs without model feedback between actions, so do not include actions that depend on unseen results or controls. End the sequence at navigation or opening a dialog; the agent will inspect fresh evidence before planning further actions. Do not repeat an action on the same control in unchanged relevant state. Say when the goal cannot be completed with the available evidence or supported actions.
+
+Identical labels can identify different controls, such as a page-level Create Project opener and a dialog's Create Project submit button. Steps may include optional scope {"role":"dialog","name":"Create Project"} using an exact observed container role and accessible name from snapshot containers or interactive_elements[].scope. Allowed scope roles are dialog, alertdialog, and form; an empty name means an observed unnamed container. Never invent scope names or put container text into the target name. Scope applies to click, type, check_visible, check_contains, and named-control goto, not URL navigation or wait_for_change. Scope restricts all resolution to that visible container; ambiguous or missing containers are rejected. After opening a dialog, inspect its observed fields before filling or submitting. Another click on a different control, or after correcting form inputs following an observed validation failure, can be legitimate. Never repeat a pending or confirmed successful submission; inspect its outcome first.
 
 Every executed action, including a failed action, assertion, or wait_for_change, consumes the total action budget. Invalid plans consume a planning turn but execute no actions. remaining_planning_turns tells you how many further planning responses are available after this one; prioritize necessary actions and verification rather than using the entire budget. When final_response_only is true or remaining_actions is zero, return only answer or done with empty steps. This final summary permits no further browser actions. Report observed outcomes and explicitly identify incomplete or unverified parts; exhausting a budget is not proof of success.
 
@@ -64,9 +66,9 @@ def _build_fingerprint(snapshot: AccessibilitySnapshot) -> frozenset:
     Changes to any of these indicate a DOM update.
     """
     return frozenset(
-        (node.role, node.name, node.disabled, node.visible)
+        (node.role, node.name, node.disabled, node.visible, node.scope)
         for node in snapshot.nodes
-    )
+    ) | frozenset(snapshot.containers)
 
 
 def _diff_snapshots(
@@ -169,6 +171,7 @@ def _full_snapshot_context(snapshot: AccessibilitySnapshot) -> dict:
     return {
         "cached":      False,
         "total_nodes": snapshot.total_count,
+        "containers": [asdict(scope) for scope in snapshot.containers],
         "interactive_elements": [
             {
                 "role":     node.role,
@@ -176,6 +179,7 @@ def _full_snapshot_context(snapshot: AccessibilitySnapshot) -> dict:
                 "visible":  node.visible,
                 "disabled": node.disabled,
                 "required": node.aria.required,
+                "scope": asdict(node.scope) if node.scope else None,
             }
             for node in snapshot.nodes
             if node.visible

@@ -6,6 +6,7 @@ from extractors.accessibility import extract_accessibility_tree
 from stores.approval_store import find_approved_mapping
 from utils.logger import log_info, log_success, log_warning
 from parser.natural_language import resolve_button_with_llm
+from parser.models import ActionScope
 
 
 # ── known synonym pairs ────────────────────────────────────────────────────────
@@ -90,6 +91,7 @@ async def resolve_button(
     page: Page,
     target_name: str,
     allow_llm_fallback: bool = True,
+    scope: ActionScope | None = None,
 ) -> ResolutionResult:
     """
     Try to resolve a button or link name through four tiers:
@@ -98,6 +100,9 @@ async def resolve_button(
       Tier 3 — accessibility text similarity
       Tier 4 — vision/LLM fallback (stub for LLM team)
     """
+    root = await resolve_scope(page, scope)
+    if scope is not None:
+        log_info(f'Resolving "{target_name}" only within {scope.role} "{scope.name}".')
     attempts: list[ResolutionAttempt] = []
     old_selector = f'role=button[name="{target_name}"]'
 
@@ -114,7 +119,7 @@ async def resolve_button(
     )
 
     try:
-        role = await _find_interactive_role(page, target_name)
+        role = await _find_interactive_role(root, target_name)
 
         tier1.status     = "passed"
         tier1.confidence = 1.0
@@ -156,7 +161,7 @@ async def resolve_button(
         mapping = await find_approved_mapping(target_name)
 
         if mapping:
-            role = await _find_interactive_role(page, mapping["new_target"])
+            role = await _find_interactive_role(root, mapping["new_target"])
             tier2.status           = "passed"
             tier2.confidence       = 1.0
             tier2.approved_mapping = {
@@ -206,7 +211,7 @@ async def resolve_button(
     )
 
     try:
-        snapshot = await extract_accessibility_tree(page)
+        snapshot = await extract_accessibility_tree(page, root=root) if isinstance(root, Locator) else await extract_accessibility_tree(page)
 
         if snapshot:
             candidates = [
@@ -230,7 +235,7 @@ async def resolve_button(
 
                 if best_score >= SIMILARITY_THRESHOLD:
                     role = "link" if best_node.role == "link" else "button"
-                    await find_interactive_locator(page, role, best_node.name)
+                    await find_interactive_locator(root, role, best_node.name)
                     tier3.status = "passed"
                     attempts.append(tier3)
 
@@ -306,7 +311,7 @@ async def resolve_button(
 
     try:
         # collect visible button names from accessibility snapshot
-        snapshot   = await extract_accessibility_tree(page)
+        snapshot   = await extract_accessibility_tree(page, root=root) if isinstance(root, Locator) else await extract_accessibility_tree(page)
         candidates = []
 
         if snapshot:
@@ -329,7 +334,7 @@ async def resolve_button(
             if resolved_name:
                 # verify it actually exists on the page
                 try:
-                    role = await _find_interactive_role(page, resolved_name)
+                    role = await _find_interactive_role(root, resolved_name)
 
                     tier4.status         = "passed"
                     tier4.confidence     = 0.75
@@ -388,8 +393,31 @@ async def resolve_button(
 
 # ── scoring ───────────────────────────────────────────────────────────────────
 
+async def resolve_scope(page: Page, scope: ActionScope | None) -> Page | Locator:
+    """Keep legacy page-wide lookup unless an exact, unique visible container is requested."""
+    if scope is None:
+        return page
+    if scope.role == "form" and not scope.name:
+        root = page.locator("form,[role=form]").and_(page.locator(":visible"))
+        await root.first.wait_for(state="visible", timeout=1000)
+        names = await root.evaluate_all("""elements => elements.map(element =>
+            (element.getAttribute("aria-label") || (element.getAttribute("aria-labelledby") || "")
+                .split(/\\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ")).trim()
+        )""")
+        unnamed = [index for index, name in enumerate(names) if not name]
+        if len(unnamed) != 1:
+            raise ValueError(f"Expected one visible unnamed form scope, found {len(unnamed)}.")
+        return root.nth(unnamed[0])
+    else:
+        root = page.get_by_role(scope.role, name=scope.name, exact=True).and_(page.locator(":visible"))
+    await root.first.wait_for(state="visible", timeout=1000)
+    if await root.count() != 1:
+        raise ValueError(f'Ambiguous scope {scope.role} "{scope.name}"; expected one visible container.')
+    return root
+
+
 async def _find_interactive_role(
-    page: Page, name: str,
+    page: Page | Locator, name: str,
 ) -> Literal["button", "link"]:
     for role in ("button", "link"):
         try:
@@ -402,9 +430,9 @@ async def _find_interactive_role(
 
 
 async def find_interactive_locator(
-    page: Page, role: Literal["button", "link"], name: str,
+    page: Page | Locator, role: Literal["button", "link"], name: str,
 ) -> Locator:
-    locator = page.get_by_role(role, name=name, exact=True).and_(page.locator(":visible"))
+    locator = page.get_by_role(role, name=name, exact=True).filter(visible=True)
     await locator.first.wait_for(state="visible", timeout=1000)
     if await locator.count() > 1:
         destinations = await locator.evaluate_all(

@@ -1,7 +1,7 @@
 import json
 import re
 
-from parser.models import ParsedStep, ParseResult
+from parser.models import ActionScope, ParsedStep, ParseResult
 from utils.logger import log_info, log_success, log_warning, log_error
 
 
@@ -190,10 +190,26 @@ def _validate_steps(raw_steps: list) -> tuple[list[ParsedStep], list[str]]:
                 )
                 continue
 
+        scope = None
+        if "scope" in raw:
+            scope_data = raw["scope"]
+            if (
+                not isinstance(scope_data, dict)
+                or scope_data.get("role") not in ("dialog", "alertdialog", "form")
+                or not isinstance(scope_data.get("name"), str)
+                or set(scope_data) != {"role", "name"}
+                or action == "wait_for_change"
+            ):
+                errors.append(f"{label}: scope requires role dialog, alertdialog, or form and a string name; "
+                              "wait_for_change cannot be scoped")
+                continue
+            scope = ActionScope(role=scope_data["role"], name=scope_data["name"].strip())
+
         valid.append(ParsedStep(
             action=action,
             target=str(target).strip(),
             value=str(value).strip() if value else None,
+            scope=scope,
         ))
 
     return valid, errors

@@ -190,6 +190,22 @@ def diff_page_states(before: PageState, after: PageState) -> dict:
         return changes
     if before.title != after.title:
         changes["title"] = {"from": before.title, "to": after.title}
+    old_dialogs = [
+        scope for scope in getattr(before.snapshot, "containers", [])
+        if scope.role in ("dialog", "alertdialog")
+    ]
+    new_dialogs = [
+        scope for scope in getattr(after.snapshot, "containers", [])
+        if scope.role in ("dialog", "alertdialog")
+    ]
+    opened = []
+    remaining = list(old_dialogs)
+    for scope in new_dialogs:
+        if scope in remaining:
+            remaining.remove(scope)
+        else:
+            opened.append({"role": scope.role, "name": scope.name})
+    _capped(opened, "dialogs_opened", changes)
 
     old_nodes = {(n.role, n.selector): n for n in (before.snapshot.nodes if before.snapshot else [])}
     new_nodes = {(n.role, n.selector): n for n in (after.snapshot.nodes if after.snapshot else [])}
