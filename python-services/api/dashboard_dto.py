@@ -29,7 +29,8 @@ def test_dto(row):
     return {"id": str(row["id"]), "name": row["name"], "instruction": row["instruction"],
             "variant": row["variant"], "reruns": row["reruns"],
             "createdAt": _date(row["created_at"]), "updatedAt": _date(row["updated_at"]),
-            "revision": row.get("revision", 1), "plan": deepcopy(row.get("plan"))}
+            "revision": row.get("revision", 1), "plan": deepcopy(row.get("plan")),
+            "configuration": deepcopy(row.get("configuration", {}))}
 
 
 def revision_dto(row):

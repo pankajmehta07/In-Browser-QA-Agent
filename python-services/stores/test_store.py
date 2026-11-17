@@ -5,6 +5,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from parser.test_plan import TestPlan
+from parser.test_configuration import TestConfiguration
 from stores.db import get_pool
 from utils.logger import log_success
 
@@ -27,6 +28,7 @@ async def save_test(test: dict) -> dict:
     saved_id = str(uuid.uuid4())
     now      = datetime.now(timezone.utc)
     plan = _plan_json(test.get("plan"))
+    configuration = TestConfiguration.model_validate(test.get("configuration", {})).model_dump()
 
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
@@ -34,8 +36,8 @@ async def save_test(test: dict) -> dict:
                 """
                 INSERT INTO tests (
                     id, name, instruction, variant, reruns,
-                    created_at, updated_at, plan
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    created_at, updated_at, plan, configuration
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
@@ -47,6 +49,7 @@ async def save_test(test: dict) -> dict:
                     now,
                     now,
                     plan,
+                    Jsonb(configuration),
                 ),
             )
             row = await cur.fetchone()
@@ -104,6 +107,11 @@ async def update_test(test_id: str, fields: dict) -> dict | None:
                     if expected != current["revision"]:
                         raise RevisionConflict(current["revision"])
                 values = dict(current)
+                configuration = current["configuration"]
+                if "configuration" in fields:
+                    patch = TestConfiguration.model_validate(fields["configuration"]).model_dump(exclude_unset=True)
+                    if patch:
+                        configuration = TestConfiguration.model_validate({**configuration, **patch}).model_dump()
                 for key in ("name", "instruction", "variant", "reruns"):
                     if fields.get(key) is not None:
                         values[key] = fields[key]
@@ -113,9 +121,9 @@ async def update_test(test_id: str, fields: dict) -> dict | None:
                     values["plan"] = None
                 await cur.execute(
                     """UPDATE tests SET name = %s, instruction = %s, variant = %s,
-                       reruns = %s, plan = %s WHERE id = %s RETURNING *""",
+                       reruns = %s, plan = %s, configuration = %s WHERE id = %s RETURNING *""",
                     (values["name"], values["instruction"], values["variant"], values["reruns"],
-                     _plan_json(values["plan"]), test_id),
+                     _plan_json(values["plan"]), Jsonb(configuration), test_id),
                 )
                 row = await cur.fetchone()
     return dict(row)

@@ -53,7 +53,7 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
         return (await cursor.fetchone())[0]
 
     async def test_status_does_not_create_ledger_or_tables(self):
-        self.assertEqual([item.version for item in await migrate(self.connection)], [1, 2])
+        self.assertEqual([item.version for item in await migrate(self.connection)], [1, 2, 3])
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.schema_migrations')"))
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.tests')"))
 
@@ -62,7 +62,7 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
         await self.connection.execute("INSERT INTO tests (name, instruction) VALUES ('Keep me', '[]')")
         self.assertEqual(await migrate(self.connection, apply=True), [])
         self.assertEqual(await self.scalar("SELECT name FROM tests"), "Keep me")
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 2)
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 3)
 
     async def test_adopts_legacy_schema_and_preserves_history_on_delete(self):
         baseline = Path(__file__).resolve().parents[1] / "migrations" / "0001_initial.sql"
@@ -84,11 +84,11 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             target = Path(directory)
             for source in DEFAULT_DIRECTORY.glob("*.sql"):
                 (target / source.name).write_text(source.read_text(), encoding="utf-8")
-            (target / "0003_broken.sql").write_text("CREATE TABLE must_rollback (id INT); SELECT 1/0;", encoding="utf-8")
+            (target / "0004_broken.sql").write_text("CREATE TABLE must_rollback (id INT); SELECT 1/0;", encoding="utf-8")
             with self.assertRaises(psycopg.errors.DivisionByZero):
                 await migrate(self.connection, target, apply=True)
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.must_rollback')"))
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 2)
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 3)
 
     async def test_checksum_conflict_prevents_further_changes(self):
         await migrate(self.connection, apply=True)
@@ -101,8 +101,8 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             make_conninfo(os.environ["MIGRATION_TEST_ADMIN_DSN"], dbname=self.database), autocommit=True
         ) as other:
             changes = await asyncio.gather(migrate(self.connection, apply=True), migrate(other, apply=True))
-        self.assertEqual(sorted(len(items) for items in changes), [0, 2])
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 2)
+        self.assertEqual(sorted(len(items) for items in changes), [0, 3])
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 3)
 
     async def test_fresh_init_and_migrations_are_compatible(self):
         fresh = Path(__file__).resolve().parents[2] / "db" / "init.sql"
@@ -132,6 +132,69 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(unchanged["revision"], 2)
             history = await store.list_test_revisions(str(saved["id"]))
         self.assertEqual([item["snapshot"]["name"] for item in history], ["Edited", "Original"])
+
+    async def test_configuration_roundtrip_partial_edit_noop_and_retained_history(self):
+        configuration = {"target_url": "http://127.0.0.1:5173/", "use_saved_session": True,
+                         "category": "Projects", "variables": {"project_name": "Rudra"},
+                         "source_metadata": {"page_agent_id": "conversation-1"}}
+        async with self.version_store() as store:
+            saved = await store.save_test({"name": "Project", "instruction": "Check Projects",
+                                           "configuration": configuration})
+            self.assertEqual(saved["configuration"]["variables"], {"project_name": "Rudra"})
+            changed = await store.update_test(str(saved["id"]), {
+                "configuration": {"category": "Regression"}, "expected_revision": 1})
+            self.assertEqual(changed["revision"], 2)
+            self.assertEqual(changed["configuration"]["target_url"], configuration["target_url"])
+            self.assertEqual(changed["configuration"]["category"], "Regression")
+            noop = await store.update_test(str(saved["id"]), {
+                "configuration": {"category": "Regression"}, "expected_revision": 2})
+            self.assertEqual(noop["revision"], 2)
+            with self.assertRaises(store.RevisionConflict):
+                await store.update_test(str(saved["id"]), {
+                    "configuration": {"category": "Stale"}, "expected_revision": 1})
+            await store.delete_test(str(saved["id"]))
+            history = await store.list_test_revisions(str(saved["id"]))
+        self.assertEqual([row["snapshot"]["configuration"]["category"] for row in history],
+                         ["Regression", "Projects"])
+        self.assertTrue(all(row["test_id"] is None for row in history))
+
+    async def test_configuration_migration_preserves_existing_plan_and_snapshot(self):
+        from stores.migrations import load_migrations
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            for migration in load_migrations()[:2]:
+                (target / migration.name).write_text(migration.sql, encoding="utf-8")
+            await migrate(self.connection, target, apply=True)
+        test_id = uuid.uuid4()
+        from psycopg.types.json import Jsonb
+        plan = {"schema_version": 1, "steps": [{"action": "check_visible", "target": "Login"}]}
+        await self.connection.execute(
+            "INSERT INTO tests (id, name, instruction, plan) VALUES (%s, 'Legacy', 'Check Login', %s)",
+            (test_id, Jsonb(plan)))
+        snapshot = await self.scalar("SELECT snapshot FROM test_revisions WHERE original_test_id = %s", (test_id,))
+        await migrate(self.connection, apply=True)
+        self.assertEqual(await self.scalar("SELECT configuration FROM tests WHERE id = %s", (test_id,)), {})
+        self.assertEqual(await self.scalar("SELECT snapshot FROM test_revisions WHERE original_test_id = %s", (test_id,)), snapshot)
+        self.assertEqual(await self.scalar("SELECT revision FROM tests WHERE id = %s", (test_id,)), 1)
+        self.assertEqual(await self.scalar("SELECT plan FROM tests WHERE id = %s", (test_id,)), plan)
+
+    async def test_configuration_rejects_invalid_direct_sql_shape(self):
+        await migrate(self.connection, apply=True)
+        for invalid in ("null", "[]", '"string"'):
+            with self.subTest(invalid=invalid), self.assertRaises(psycopg.errors.CheckViolation):
+                await self.connection.execute(
+                    "INSERT INTO tests (name, instruction, configuration) VALUES ('Invalid', 'Check Login', %s::jsonb)",
+                    (invalid,))
+
+    async def test_empty_configuration_patch_does_not_invent_legacy_revision(self):
+        async with self.version_store() as store:
+            cursor = await self.connection.execute(
+                "INSERT INTO tests (name, instruction) VALUES ('Legacy', 'Check Login') RETURNING id")
+            test_id = str((await cursor.fetchone())[0])
+            updated = await store.update_test(test_id, {"configuration": {}, "expected_revision": 1})
+            self.assertEqual(updated["revision"], 1)
+            self.assertEqual(updated["configuration"], {})
+            self.assertEqual(len(await store.list_test_revisions(test_id)), 1)
 
     async def test_simultaneous_edit_rejects_stale_writer(self):
         async with self.version_store() as store:

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from core.saved_plan import execute_saved_plan, PlanPersistenceError, SavedPlanNotFound
 from core.saved_suite import SelectedSuite, execute_selected_suite
 from parser.test_plan import TestPlan
+from parser.test_configuration import TestConfiguration
 
 from stores.test_store import (
     save_test,
@@ -30,6 +31,7 @@ class CreateTestRequest(BaseModel):
     variant: str = "original"
     reruns: int = 1
     plan: TestPlan | None = None
+    configuration: TestConfiguration = Field(default_factory=TestConfiguration)
 
 
 class UpdateTestRequest(BaseModel):
@@ -38,6 +40,7 @@ class UpdateTestRequest(BaseModel):
     variant: str | None = None
     reruns: int | None = None
     plan: TestPlan | None = None
+    configuration: TestConfiguration = Field(default_factory=TestConfiguration)
     expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
 
@@ -116,6 +119,8 @@ async def create_test(body: CreateTestRequest):
     }
     if "plan" in body.model_fields_set:
         fields["plan"] = body.plan.model_dump() if body.plan is not None else None
+    if "configuration" in body.model_fields_set:
+        fields["configuration"] = body.configuration.model_dump()
     saved = await save_test(fields)
     return saved
 

@@ -24,6 +24,7 @@ from core.saved_plan import (
     execute_prepared_plan, prepare_saved_plan,
 )
 from parser.test_plan import TestPlan
+from parser.test_configuration import TestConfiguration
 from stores.db import get_pool
 from stores.approval_store import save_approval, list_approvals, delete_approval
 from stores.run_store import get_execution_metrics, get_run_by_id, list_runs
@@ -65,6 +66,7 @@ class DashboardTestRequest(BaseModel):
     variant: Literal["original", "changed", "flaky"] = "original"
     reruns: int = Field(default=1, ge=1, le=5, strict=True)
     plan: TestPlan | None = None
+    configuration: TestConfiguration = Field(default_factory=TestConfiguration)
 
     @field_validator("name", "instruction")
     @classmethod
@@ -170,7 +172,7 @@ async def remove_approval(approval_id: UUID):
 async def database_ready():
     pool = await get_pool()
     async with pool.connection() as connection:
-        cursor = await connection.execute("SELECT 1 FROM public.schema_migrations WHERE version = 2")
+        cursor = await connection.execute("SELECT 1 FROM public.schema_migrations WHERE version = 3")
         return await cursor.fetchone() is not None
 
 
@@ -201,7 +203,9 @@ async def get_test(test_id: UUID):
 
 @router.put("/tests/{test_id}")
 async def edit_test(test_id: UUID, body: DashboardTestUpdateRequest):
-    fields = body.model_dump(exclude={"expectedRevision", "plan"})
+    fields = body.model_dump(exclude={"expectedRevision", "plan", "configuration"})
+    if "configuration" in body.model_fields_set:
+        fields["configuration"] = body.configuration.model_dump(exclude_unset=True)
     fields["expected_revision"] = body.expectedRevision
     if "plan" in body.model_fields_set:
         fields["plan"] = body.plan.model_dump() if body.plan is not None else None
@@ -250,7 +254,9 @@ async def run_selected_plans(body: RunSelectedSuiteRequest):
 
 @router.post("/tests")
 async def create_test(body: DashboardTestRequest):
-    fields = body.model_dump(exclude={"plan"})
+    fields = body.model_dump(exclude={"plan", "configuration"})
+    if "configuration" in body.model_fields_set:
+        fields["configuration"] = body.configuration.model_dump()
     if "plan" in body.model_fields_set:
         fields["plan"] = body.plan.model_dump() if body.plan else None
     return test_dto(await save_test(fields))
