@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from playwright.async_api import async_playwright
 
-from parser.models import ParsedStep
+from parser.models import ActionScope, ParsedStep
 from parser.step_runner import run_steps
 
 
@@ -59,6 +59,28 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         result, _ = await run_steps(self.page, [ParsedStep("goto", "Projects")])
         self.assertEqual(result.status, "failed")
         self.assertEqual(self.page.url, "about:blank")
+
+    async def test_dialog_scope_selects_submit_instead_of_same_named_opener(self):
+        await self.page.set_content(
+            '<button onclick="document.body.dataset.clicked = \'opener\'">Create Project</button>'
+            '<div role="dialog" aria-label="Create Project">'
+            '<button onclick="document.body.dataset.clicked = \'submit\'">Create Project</button></div>'
+        )
+        result, _ = await run_steps(self.page, [
+            ParsedStep("click", "Create Project", scope=ActionScope("dialog", "Create Project")),
+        ])
+        self.assertEqual(result.status, "passed")
+        self.assertEqual(await self.page.locator("body").get_attribute("data-clicked"), "submit")
+
+    async def test_missing_scope_cannot_click_a_background_control(self):
+        await self.page.set_content(
+            '<button onclick="document.body.dataset.clicked = \'yes\'">Create Project</button>'
+        )
+        result, _ = await run_steps(self.page, [
+            ParsedStep("click", "Create Project", scope=ActionScope("dialog", "Missing")),
+        ])
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(await self.page.locator("body").get_attribute("data-clicked"))
 
 
 if __name__ == "__main__":

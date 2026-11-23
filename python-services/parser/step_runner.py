@@ -85,7 +85,7 @@ async def run_steps(
             log_success(f"  Step {index} passed ({result.duration_ms}ms)")
         else:
             log_error(f"  Step {index} failed — {result.error}")
-            
+
             skipped = len(steps) - len(results)
             if skipped:
                 log_warning(

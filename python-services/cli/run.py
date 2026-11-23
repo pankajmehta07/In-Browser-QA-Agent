@@ -19,7 +19,7 @@ from extractors.accessibility import extract_accessibility_tree
 
 from parser.llm_output_parser import parse_llm_output
 from parser.llm_client import PROVIDERS, set_provider
-from parser.natural_language import respond_to_instruction
+from parser.natural_language import respond_to_instruction_with_cache as respond_to_instruction
 from parser.step_runner import RepeatedClickError, run_steps
 
 from utils.logger import log_step, log_success, log_error, log_info, log_warning, console
@@ -578,6 +578,7 @@ async def cmd_run_natural_language(
     dry_run: bool,
 ):
     """Run one natural-language instruction in its own browser session."""
+
     session = await launch_browser(headless=headless)
     try:
         if not await navigate_to(session.page, url):

@@ -197,7 +197,7 @@ def _summary_snapshot_context(snapshot: AccessibilitySnapshot) -> dict:
     }
 
 
-async def respond_to_instruction(
+async def respond_to_instruction_with_cache(
     instruction:          str,
     snapshot:             AccessibilitySnapshot,
     page_title:           str,
@@ -352,7 +352,7 @@ async def respond_to_instruction(
         f"completion_tokens="
         f"{response.usage.completion_tokens if response.usage else 'unknown'} "
         f"{content}"
-    )    
+    )
 
     # Some providers wrap JSON in a markdown fence despite instructions.
     json_text = content.strip()
@@ -393,6 +393,21 @@ async def respond_to_instruction(
         ), updated_cache
 
     raise ValueError(f'{provider.label} response must have kind "answer", "browse", "test", or "done" with valid fields.')
+
+
+async def respond_to_instruction(
+    instruction: str,
+    snapshot: AccessibilitySnapshot,
+    page_title: str,
+    page_text: str,
+    conversation_history: list[dict[str, str]] | None = None,
+    agent_context: dict | None = None,
+) -> InstructionResponse:
+    """Preserve the API response contract; the CLI uses the cache-aware variant."""
+    response, _ = await respond_to_instruction_with_cache(
+        instruction, snapshot, page_title, page_text, conversation_history, agent_context,
+    )
+    return response
 
 
 async def resolve_button_with_llm(

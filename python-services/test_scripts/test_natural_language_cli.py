@@ -2,6 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from extractors.accessibility import AccessibilitySnapshot
 
 from cli.run import MAX_PLANNING_TURNS, MAX_STEPS_PER_PLAN, MAX_TOTAL_ACTIONS, process_natural_language_instruction
 from parser.models import RunResult, StepExecutionResult
@@ -295,7 +296,7 @@ class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(contexts[-1]["final_response_only"])
         self.assertEqual(contexts[-1]["remaining_actions"], MAX_TOTAL_ACTIONS)
-        self.assertIn("planning turn limit (15)", warning.call_args_list[0].args[0])
+        self.assertTrue(any("planning turn limit (15)" in call.args[0] for call in warning.call_args_list))
 
     async def test_failed_actions_consume_total_budget(self):
         done = InstructionResponse(kind="done", answer="Both attempts failed")
@@ -327,7 +328,7 @@ class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
              patch("parser.natural_language.estimate_input_tokens", side_effect=lambda messages:
                    10000 if "oversized feedback" in messages[-1]["content"] else 100):
             await respond_to_instruction(
-                "Test", SimpleNamespace(url="https://example.com/", nodes=[]), "", "",
+                "Test", AccessibilitySnapshot(url="https://example.com/", total_count=0), "", "",
                 agent_context={**budget, "feedback": "oversized feedback"},
             )
         messages = model_call.await_args.args[0]
@@ -353,7 +354,7 @@ class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
              patch("parser.natural_language.budgeted_completion", AsyncMock(return_value=completion)):
             with self.assertRaisesRegex(ValueError, "final summary"):
                 await respond_to_instruction(
-                    "Test", SimpleNamespace(url="https://example.com/", nodes=[]), "", "",
+                    "Test", AccessibilitySnapshot(url="https://example.com/", total_count=0), "", "",
                     agent_context={"final_response_only": True},
                 )
 

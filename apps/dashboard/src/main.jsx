@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { API_BASE_URL, apiRequest, jsonRequest } from "./api.js";
 import "./styles.css";
+import "./workspace-theme.css";
 
 const defaultInstruction = `Go to Login.
 Type user@example.com into Email.
@@ -116,11 +117,40 @@ function App() {
   const [testSearch, setTestSearch] = useState("");
   const [runFilter, setRunFilter] = useState("all");
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  // Guard same-frame clicks before React updates the disabled buttons.
+  const saveInFlight = useRef(false);
+  const deleteInFlight = useRef(false);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
     initialize();
   }, []);
+
+  function notify(message, tone = "success") {
+    setToast({ message, tone });
+    window.setTimeout(() => setToast(null), 3200);
+  }
+
+  async function checkService() {
+    try {
+      await apiRequest("/health");
+      setServiceStatus("online");
+    } catch (error) {
+      setServiceStatus("offline");
+      notify(error.message, "error");
+    }
+  }
+
+  async function initialize() {
+    try {
+      await Promise.all([loadTests(), loadRuns(), checkService()]);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }
 
   async function loadRuns() {
     try {
@@ -135,12 +165,14 @@ function App() {
 
   async function loadTests() {
     try {
-      const response = await fetch(`${API_BASE_URL}/tests`);
-      const data = await response.json();
+      const data = await apiRequest("/tests");
+      if (!Array.isArray(data)) throw new Error("The test library returned an invalid response.");
       setTests(data);
+      return true;
     } catch (error) {
       setServiceStatus("offline");
       notify(error.message, "error");
+      return false;
     }
   }
 
@@ -195,28 +227,30 @@ function App() {
   }
 
   async function saveCurrentTest() {
-    const response = await fetch(`${API_BASE_URL}/tests`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        name: testName,
-        instruction,
-        variant,
-        reruns,
-      }),
-    });
-
+    if (saveInFlight.current) return;
+    const name = testName.trim();
+    if (!name) {
+      notify("Enter a test name before saving.", "error");
+      return;
+    }
+    if (!instruction.trim()) {
+      notify("Enter instructions before saving.", "error");
+      return;
+    }
+    saveInFlight.current = true;
+    setIsSaving(true);
     try {
       await apiRequest(
         "/tests",
-        jsonRequest("POST", { name: testName.trim(), instruction, variant, reruns }),
+        jsonRequest("POST", { name, instruction, variant, reruns }),
       );
-      await loadTests();
-      notify("Test saved to the library.");
+      const refreshed = await loadTests();
+      notify(refreshed ? "Test saved to the library." : "Test saved, but the library refresh failed. Use Refresh rather than saving again.", refreshed ? "success" : "error");
     } catch (error) {
       notify(error.message, "error");
+    } finally {
+      saveInFlight.current = false;
+      setIsSaving(false);
     }
   }
 
@@ -282,18 +316,6 @@ function App() {
     }
   }
 
-  async function deleteSavedTest(testId) {
-    try {
-      await fetch(`${API_BASE_URL}/tests/${testId}`, {
-        method: "DELETE",
-      });
-
-      await loadTests();
-    } catch (error) {
-      console.error(error);
-    }
-  }
-
   async function runInstruction() {
     setIsRunning(true);
     setResult(null);
@@ -329,25 +351,36 @@ function App() {
     });
   }
 
-  async function confirmDeleteTest() {
-    if (!pendingDelete) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/run-test-suite`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          variant,
-          reruns,
-        }),
-      });
+  function requestDelete(test) {
+    if (deleteInFlight.current) return;
+    setDeleteError("");
+    setPendingDelete(test);
+  }
 
-      const data = await response.json();
-      setResult(data);
-      await loadRuns();
+  function cancelDelete() {
+    if (deleteInFlight.current) return;
+    setPendingDelete(null);
+    setDeleteError("");
+  }
+
+  async function confirmDeleteTest() {
+    if (!pendingDelete || deleteInFlight.current) return;
+    const testId = pendingDelete.id;
+    deleteInFlight.current = true;
+    setIsDeleting(true);
+    setDeleteError("");
+    try {
+      await apiRequest(`/tests/${encodeURIComponent(testId)}`, { method: "DELETE" });
+      setTests(current => current.filter(test => test.id !== testId));
+      setSelectedTestIds(current => current.filter(id => id !== testId));
+      setPendingDelete(null);
+      const refreshed = await loadTests();
+      notify(refreshed ? "Test deleted from the library." : "Test deleted, but the library refresh failed. Use Refresh to reload the library.", refreshed ? "success" : "error");
     } catch (error) {
-      notify(error.message, "error");
+      setDeleteError(error.message);
+    } finally {
+      deleteInFlight.current = false;
+      setIsDeleting(false);
     }
   }
 
@@ -458,6 +491,7 @@ function App() {
               isRunning={isRunning}
               stats={stats}
               saveCurrentTest={saveCurrentTest}
+              isSaving={isSaving}
               runInstruction={runInstruction}
               runTestSuite={runTestSuite}
               submitApproval={submitApproval}
@@ -476,7 +510,7 @@ function App() {
               runSavedTest={runSavedTest}
               runSuite={runTestSuite}
               isRunning={isRunning}
-              setPendingDelete={setPendingDelete}
+              setPendingDelete={requestDelete}
               refresh={loadTests}
               createTest={() => changeView("runner")}
             />
@@ -495,490 +529,10 @@ function App() {
             />
           )}
 
-                {result.runs && (
-                  <div className="rerun-summary">
-                    {result.runs.map((run) => (
-                      <span
-                        className={`pill ${run.status}`}
-                        key={run.runNumber}
-                      >
-                        Run {run.runNumber}: {run.status}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {result.durationMs && (
-                  <p className="muted">Duration: {result.durationMs}ms</p>
-                )}
-
-                {result.approvalMessage && (
-                  <p className="approval-message">{result.approvalMessage}</p>
-                )}
-
-                {result.errorMessage && (
-                  <pre className="error-box">{result.errorMessage}</pre>
-                )}
-
-                {result.screenshot && (
-                  <section className="screenshot-box">
-                    <h3>Failure Screenshot</h3>
-                    <img
-                      src={`${API_BASE_URL}${result.screenshot.urlPath}`}
-                      alt="Failure screenshot"
-                    />
-                  </section>
-                )}
-
-                {result.rootCause && (
-                  <section className="root-cause">
-                    <h3>Root Cause</h3>
-                    <strong>{result.rootCause.title}</strong>
-                    <p>{result.rootCause.summary}</p>
-
-                    <dl>
-                      <div>
-                        <dt>Likely cause</dt>
-                        <dd>{result.rootCause.likelyCause}</dd>
-                      </div>
-
-                      <div>
-                        <dt>Recommendation</dt>
-                        <dd>{result.rootCause.recommendation}</dd>
-                      </div>
-
-                      {result.rootCause.evidence && (
-                        <div>
-                          <dt>Evidence</dt>
-                          <dd>{result.rootCause.evidence}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </section>
-                )}
-
-                {result.accessibilityAudit && (
-                  <section className="audit-box">
-                    <h3>Accessibility & Testability Audit</h3>
-
-                    <div
-                      className={`audit-status ${result.accessibilityAudit.status}`}
-                    >
-                      {result.accessibilityAudit.status === "passed"
-                        ? "No blocking accessibility issues found"
-                        : "Accessibility needs attention"}
-                    </div>
-
-                    <p className="muted">
-                      Issues: {result.accessibilityAudit.issueCount} · Warnings:{" "}
-                      {result.accessibilityAudit.warningCount}
-                    </p>
-
-                    {[
-                      ...result.accessibilityAudit.issues,
-                      ...result.accessibilityAudit.warnings,
-                    ].length > 0 && (
-                        <div className="audit-list">
-                          {[
-                            ...result.accessibilityAudit.issues,
-                            ...result.accessibilityAudit.warnings,
-                          ].map((item, index) => (
-                            <article
-                              className="audit-item"
-                              key={`${item.rule}-${index}`}
-                            >
-                              <strong>{item.rule}</strong>
-                              <p>{item.message}</p>
-                              <code>{item.selector}</code>
-                            </article>
-                          ))}
-                        </div>
-                      )}
-                  </section>
-                )}
-
-                {result.type === "suite" && result.tests && (
-                  <section className="suite-box">
-                    <h3>Suite Summary</h3>
-
-                    <div className="suite-stats">
-                      <span>Total: {result.testCount}</span>
-                      <span>Passed: {result.passedCount}</span>
-                      <span>Failed: {result.failedCount}</span>
-                      <span>Flaky: {result.flakyCount}</span>
-                    </div>
-
-                    <div className="step-list">
-                      {result.tests.map((test) => (
-                        <article className="step-item" key={test.id}>
-                          <div className="step-main">
-                            <strong>{test.name}</strong>
-                            <p>{test.durationMs}ms</p>
-                          </div>
-
-                          <span className={`pill ${test.status}`}>
-                            {test.status}
-                          </span>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {result.steps && (
-                  <>
-                    <h3>Execution Log</h3>
-                    <div className="step-list">
-                      {result.steps.map((step, index) => (
-                        <article
-                          className="step-item"
-                          key={`${step.name}-${index}`}
-                        >
-                          <div className="step-main">
-                            <div className="step-title-row">
-                              <strong>{step.name}</strong>
-                              {step.wasHealed && (
-                                <span className="heal-badge">Healed</span>
-                              )}
-                            </div>
-
-                            <p>{step.durationMs}ms</p>
-
-                            {step.selectorUsed && (
-                              <dl className="step-details">
-                                <div>
-                                  <dt>Selector</dt>
-                                  <dd>{step.selectorUsed}</dd>
-                                </div>
-
-                                <div>
-                                  <dt>Strategy</dt>
-                                  <dd>{step.resolutionStrategy}</dd>
-                                </div>
-
-                                <div>
-                                  <dt>Confidence</dt>
-                                  <dd>{formatConfidence(step.confidence)}</dd>
-                                </div>
-
-                                <div>
-                                  <dt>Cost</dt>
-                                  <dd>{formatCost(step.estimatedCostUsd)}</dd>
-                                </div>
-
-                                {step.wasHealed && (
-                                  <>
-                                    <div>
-                                      <dt>Old</dt>
-                                      <dd>{step.oldSelector}</dd>
-                                    </div>
-
-                                    <div>
-                                      <dt>New</dt>
-                                      <dd>{step.newSelector}</dd>
-                                    </div>
-
-                                    <div>
-                                      <dt>Diff</dt>
-                                      <dd>
-                                        {extractTargetFromSelector(
-                                          step.oldSelector,
-                                        )}{" "}
-                                        →{" "}
-                                        {extractTargetFromSelector(
-                                          step.newSelector,
-                                        )}
-                                      </dd>
-                                    </div>
-                                  </>
-                                )}
-                              </dl>
-                            )}
-
-                            {step.wasHealed && (
-                              <div className="approval-actions">
-                                {approvalDecisions[getApprovalKey(step)] ? (
-                                  <span className="approval-message">
-                                    {approvalDecisions[getApprovalKey(step)] ===
-                                      "approved"
-                                      ? "Approved for future memory"
-                                      : "Rejected"}
-                                  </span>
-                                ) : (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        submitApproval(step, "approved")
-                                      }
-                                    >
-                                      Approve
-                                    </button>
-
-                                    <button
-                                      className="secondary-button"
-                                      type="button"
-                                      onClick={() =>
-                                        submitApproval(step, "rejected")
-                                      }
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
-
-                            {step.resolutionAttempts && (
-                              <details className="attempts">
-                                <summary>Resolution ladder</summary>
-
-                                <ol>
-                                  {step.resolutionAttempts.map(
-                                    (attempt, attemptIndex) => (
-                                      <li
-                                        key={`${attempt.tier}-${attemptIndex}`}
-                                      >
-                                        <span
-                                          className={`attempt-status ${attempt.status}`}
-                                        >
-                                          {attempt.status}
-                                        </span>
-
-                                        <span>
-                                          <strong>{attempt.tier}</strong>
-                                          <small>{attempt.description}</small>
-                                        </span>
-
-                                        <span>
-                                          {formatCost(attempt.estimatedCostUsd)}
-                                        </span>
-                                      </li>
-                                    ),
-                                  )}
-                                </ol>
-                              </details>
-                            )}
-                          </div>
-
-                          <span className={`pill ${step.status}`}>
-                            {step.status}
-                          </span>
-                        </article>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </section>
-
-          <section className="panel saved-tests-panel">
-            <div className="panel-heading">
-              <h2>Saved Tests</h2>
-              <button type="button" onClick={loadTests}>
-                Refresh
-              </button>
-            </div>
-
-            {tests.length === 0 && <p className="muted">No saved tests yet.</p>}
-
-            {tests.length > 0 && (
-              <div className="saved-test-list">
-                {tests.slice(0, 10).map((test) => (
-                  <article className="saved-test-item" key={test.id}>
-                    <div>
-                      <strong>{test.name}</strong>
-                      <p>
-                        {test.variant || "original"} · {test.reruns || 1} run
-                        {(test.reruns || 1) === 1 ? "" : "s"}
-                      </p>
-                    </div>
-
-                    <div className="saved-test-actions">
-                      <button type="button" onClick={() => runSavedTest(test)}>
-                        Run
-                      </button>
-
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        onClick={() => deleteSavedTest(test.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="panel history-panel">
-            <div className="panel-heading">
-              <h2>Recent Runs</h2>
-              <button type="button" onClick={loadRuns}>
-                Refresh
-              </button>
-            </div>
-            {selectedRun && (
-              <section className="panel history-panel">
-                <div className="panel-heading">
-                  <div>
-                    <h2>Saved Run Detail</h2>
-                    <p className="muted">
-                      {new Date(selectedRun.savedAt).toLocaleString()}
-                    </p>
-                  </div>
-
-                  <button type="button" onClick={() => setSelectedRun(null)}>
-                    Close
-                  </button>
-                </div>
-
-                <div className={`status ${selectedRun.status}`}>
-                  Status: {selectedRun.status.toUpperCase()}
-                </div>
-
-                {selectedRun.result?.screenshot && (
-                  <section className="screenshot-box">
-                    <h3>Failure Screenshot</h3>
-                    <img
-                      src={`${API_BASE_URL}${selectedRun.result.screenshot.urlPath}`}
-                      alt="Saved failure screenshot"
-                    />
-                  </section>
-                )}
-
-                {selectedRun.result?.rootCause && (
-                  <section className="root-cause">
-                    <h3>Root Cause</h3>
-                    <strong>{selectedRun.result.rootCause.title}</strong>
-                    <p>{selectedRun.result.rootCause.summary}</p>
-                  </section>
-                )}
-
-                {selectedRun.result?.accessibilityAudit && (
-                  <section className="audit-box">
-                    <h3>Accessibility & Testability Audit</h3>
-                    <div
-                      className={`audit-status ${selectedRun.result.accessibilityAudit.status}`}
-                    >
-                      {selectedRun.result.accessibilityAudit.status === "passed"
-                        ? "No blocking accessibility issues found"
-                        : "Review recommended"}
-                    </div>
-                    <p className="muted">
-                      Issues: {selectedRun.result.accessibilityAudit.issueCount}{" "}
-                      / Warnings:{" "}
-                      {selectedRun.result.accessibilityAudit.warningCount}
-                    </p>
-                  </section>
-                )}
-
-                {selectedRun.result?.generatedSteps && (
-                  <>
-                    <h3>Generated Steps</h3>
-                    <pre>
-                      {JSON.stringify(
-                        selectedRun.result.generatedSteps,
-                        null,
-                        2,
-                      )}
-                    </pre>
-                  </>
-                )}
-
-                {selectedRun.result?.steps && (
-                  <>
-                    <h3>Execution Log</h3>
-                    <div className="step-list">
-                      {selectedRun.result.steps.map((step, index) => (
-                        <article
-                          className="step-item"
-                          key={`${step.name}-${index}`}
-                        >
-                          <div className="step-main">
-                            <div className="step-title-row">
-                              <strong>{step.name}</strong>
-                              {step.wasHealed && (
-                                <span className="heal-badge">Healed</span>
-                              )}
-                            </div>
-
-                            <p>{step.durationMs}ms</p>
-
-                            {step.selectorUsed && (
-                              <dl className="step-details">
-                                <div>
-                                  <dt>Selector</dt>
-                                  <dd>{step.selectorUsed}</dd>
-                                </div>
-                                <div>
-                                  <dt>Strategy</dt>
-                                  <dd>{step.resolutionStrategy}</dd>
-                                </div>
-                                <div>
-                                  <dt>Confidence</dt>
-                                  <dd>{formatConfidence(step.confidence)}</dd>
-                                </div>
-                                <div>
-                                  <dt>Cost</dt>
-                                  <dd>{formatCost(step.estimatedCostUsd)}</dd>
-                                </div>
-                              </dl>
-                            )}
-                          </div>
-
-                          <span className={`pill ${step.status}`}>
-                            {step.status}
-                          </span>
-                        </article>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </section>
-            )}
-
-            {runs.length === 0 && <p className="muted">No saved runs yet.</p>}
-
-            {runs.length > 0 && (
-              <div className="history-list">
-                {runs.slice(0, 10).map((run) => (
-                  <article
-                    className={`history-item ${selectedRun?.id === run.id ? "selected-history-item" : ""
-                      }`}
-                    key={run.id}
-                    onClick={() => loadRunDetail(run.id)}
-                  >
-                    <div>
-                      <strong>{new Date(run.savedAt).toLocaleString()}</strong>
-                      <p>
-                        {run.durationMs}ms · {run.runCount} run
-                        {run.runCount === 1 ? "" : "s"} · cost{" "}
-                        {formatCost(run.totalCostUsd)} · a11y{" "}
-                        {run.accessibilityIssueCount || 0} issues /{" "}
-                        {run.accessibilityWarningCount || 0} warnings
-                      </p>
-                    </div>
-
-                    <div className="history-badges">
-                      <span className={`pill ${run.status}`}>{run.status}</span>
-                      {run.wasHealed && (
-                        <span className="heal-badge">Healed</span>
-                      )}
-                      {run.flaky && <span className="heal-badge">Flaky</span>}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
         </div>
       </section>
 
-      {pendingDelete && <ConfirmDialog title="Delete saved test?" description={`This will permanently remove "${pendingDelete.name}" from the test library.`} confirmLabel="Delete test" onCancel={() => setPendingDelete(null)} onConfirm={confirmDeleteTest} />}
+      {pendingDelete && <ConfirmDialog title="Delete saved test?" description={`This will permanently remove "${pendingDelete.name}" from the test library.`} confirmLabel={isDeleting ? "Deleting..." : "Delete test"} busy={isDeleting} error={deleteError} onCancel={cancelDelete} onConfirm={confirmDeleteTest} />}
       {toast && <Toast {...toast} />}
     </main>
   );
@@ -1003,7 +557,7 @@ function RunnerView(props) {
           <div className="inline-fields"><div className="form-field"><label htmlFor="variant">Target DOM</label><select id="variant" value={props.variant} onChange={(event) => props.setVariant(event.target.value)}><option value="original">Original DOM</option><option value="changed">Changed DOM</option><option value="flaky">Flaky DOM</option></select></div><div className="form-field"><label htmlFor="reruns">Repeat</label><select id="reruns" value={props.reruns} onChange={(event) => props.setReruns(Number(event.target.value))}><option value={1}>1 run</option><option value={3}>3 runs</option><option value={5}>5 runs</option></select></div></div>
           <div className="form-field instruction-field"><label htmlFor="instruction">Instructions</label><textarea id="instruction" value={props.instruction} onChange={(event) => props.setInstruction(event.target.value)} spellCheck="false" /></div>
           <details className="grammar-guide"><summary>Supported actions <span>20 patterns</span></summary><div>{grammarExamples.map((example) => <button type="button" key={example} onClick={() => props.setInstruction((current) => `${current.trim()}\n${example}.`)}><code>{example}</code><Plus size={13} /></button>)}</div></details>
-          <div className="composer-actions"><button className="secondary-button" type="button" onClick={props.saveCurrentTest}><Save size={16} />Save test</button><button className="secondary-button" type="button" onClick={props.runTestSuite} disabled={props.isRunning}><LayoutDashboard size={16} />Run saved suite</button><button type="button" onClick={props.runInstruction} disabled={props.isRunning}>{props.isRunning ? <LoaderCircle size={16} className="spin" /> : <Play size={16} />}{props.isRunning ? "Running" : "Generate and run"}</button></div>
+          <div className="composer-actions"><button className="secondary-button" type="button" onClick={props.saveCurrentTest} disabled={props.isSaving}><Save size={16} />{props.isSaving ? "Saving..." : "Save test"}</button><button className="secondary-button" type="button" onClick={props.runTestSuite} disabled={props.isRunning}><LayoutDashboard size={16} />Run saved suite</button><button type="button" onClick={props.runInstruction} disabled={props.isRunning}>{props.isRunning ? <LoaderCircle size={16} className="spin" /> : <Play size={16} />}{props.isRunning ? "Running" : "Generate and run"}</button></div>
         </section>
 
         <section className="surface result-panel">
@@ -1080,8 +634,8 @@ function RunningState() {
   return <div className="running-state"><span className="runner-pulse"><LoaderCircle size={24} className="spin" /></span><h3>Running in Chromium</h3><p>The agent is executing your scenario and collecting evidence.</p><div><i /><i /><i /></div></div>;
 }
 
-function ConfirmDialog({ title, description, confirmLabel, onCancel, onConfirm }) {
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><span className="danger-dialog-icon"><Trash2 size={20} /></span><h2 id="confirm-title">{title}</h2><p>{description}</p><div><button className="secondary-button" type="button" onClick={onCancel}>Cancel</button><button className="danger-button" type="button" onClick={onConfirm}>{confirmLabel}</button></div></section></div>;
+function ConfirmDialog({ title, description, confirmLabel, busy = false, error, onCancel, onConfirm }) {
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-busy={busy}><span className="danger-dialog-icon"><Trash2 size={20} /></span><h2 id="confirm-title">{title}</h2><p>{description}</p>{error && <p className="error-banner" role="alert">{error}</p>}<div><button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="danger-button" type="button" onClick={onConfirm} disabled={busy}>{confirmLabel}</button></div></section></div>;
 }
 
 function Toast({ message, tone }) {
