@@ -315,7 +315,7 @@ Supported sentence patterns:
 
 | Category | Pattern | Example |
 |---|---|---|
-| Navigation | `Go to ...` | `Go to QA Playground.` |
+| Navigation | `Go to ...` / `Goto ...` / `Navigate to ...` | `Go to QA Playground.` |
 | Input | `Type ... into ...` | `Type Smoke test into Scenario Name.` |
 | Input | `Clear ...` | `Clear Scenario Name.` |
 | Pointer | `Click ...` | `Click Add User.` |
@@ -336,25 +336,55 @@ Supported sentence patterns:
 | Assertion | `Check that ... is checked` | `Check that Email reports is checked.` |
 | Assertion | `Check that ... is unchecked` | `Check that Weekly digest is unchecked.` |
 
+Navigation and click actions resolve both buttons and links by accessible name.
+`goto faculty on https://doece.tcioe.edu.np/` opens the website and follows
+its faculty link. Duplicate visible links are accepted only when they point
+to the same resolved URL; links with conflicting destinations remain ambiguous.
+Use `Check that ... is visible` for assertions rather than navigation.
+
 Every parsed step is checked against the action schema before Playwright is
 started. Unsupported actions and missing fields therefore fail early instead
 of reaching browser execution.
 
+To navigate the example website using the container:
+
+```sh
+docker compose run --rm --no-deps python-services python cli/run.py run-natural-language \
+  --url https://doece.tcioe.edu.np/ \
+  --instruction "goto faculty on https://doece.tcioe.edu.np/"
+```
+
 ### Python CLI: Natural-Language Mode
 
-The Python CLI can use Groq to turn a natural-language instruction into
-supported Playwright steps. It sends the instruction and visible interactive
-element labels from the page to Groq. Add `GROQ_API_KEY` to the root `.env`,
-then rebuild the Python service so the Groq SDK is installed:
+The Python CLI uses an LLM to work toward a natural-language question or QA goal.
+It sends page text, interactive elements, discovered link destinations, and
+action feedback to the model, executes a page-local action plan, then reads the
+page and replans. Navigation or opening a dialog ends the batch early so the
+model can inspect fresh evidence before continuing.
+The free tiers of three providers are supported, called through the
+[LiteLLM](https://docs.litellm.ai/) router:
+
+| Provider | `--provider` | Key variable | Model variable (code default) | Fallback model variable (code default) |
+| --- | --- | --- | --- | --- |
+| Google AI Studio | `google` | `GEMINI_API_KEY` | `GEMINI_MODEL` (`gemini-3.6-flash`) | `GEMINI_FALLBACK_MODEL` (`gemini-3.5-flash-lite`) |
+| Groq | `groq` | `GROQ_API_KEY` | `GROQ_MODEL` (`openai/gpt-oss-120b`) | `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`) |
+| NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_MODEL` (`mistralai/mistral-large-4-1t-a52b`) | `NVIDIA_FALLBACK_MODEL` (same) |
+
+Add the key for at least one provider to the root `.env`, then rebuild the
+Python service so LiteLLM is installed:
 
 ```sh
 docker compose up -d --build python-services
 docker compose exec python-services python cli/run.py
 ```
 
-With no arguments, the CLI prompts for one natural-language message at a
-time using `>>> `. Questions about the page get a concise, page-grounded answer;
-test instructions generate and run supported browser steps. If a message
+With no arguments, the CLI first asks which provider to use, then prompts for
+one natural-language message at a
+time using `>>> `. The CLI exits with an error if the chosen provider's key is
+not set. Questions can follow relevant discovered links to find
+information on other pages, then return an evidence-grounded answer with source
+URLs. QA goals infer the necessary supported browser steps without requiring
+explicit instructions for each step. If a message
 includes an `http://` or `https://` URL, that URL is used; otherwise the CLI
 uses `TARGET_APP_URL` (the Compose default is `http://target-app:5173`). Press
 Ctrl-C or Ctrl-D to quit. The browser page and recent conversation stay active
@@ -364,14 +394,73 @@ For a single instruction instead, use:
 
 ```sh
 docker compose exec python-services python cli/run.py run-natural-language \
+  --provider google \
   --url http://target-app:5173 \
   --instruction "Check that the login page is visible"
 ```
 
-Use `--dry-run` to inspect the generated plan without executing it. The model
-defaults to `openai/gpt-oss-120b`; set `GROQ_MODEL` in `.env` to choose a
-different Groq model. Natural-language mode currently supports `click`,
-`type`, `check_visible`, `check_contains`, and `goto` actions.
+`--provider` defaults to `LLM_PROVIDER` (Compose default `groq`).
+
+Both the REPL and single-instruction command use the same bounded agent loop.
+Each user instruction has a budget of 30 executed actions across all LLM plans,
+with at most eight actions per plan and 15 planning turns. Failed executed actions,
+assertions, and waits count toward the action budget; rejected plans consume a
+planning turn but execute nothing. Plans exceeding either the per-plan limit or
+the remaining total are rejected in full, not truncated. These independent limits
+are defined by `MAX_TOTAL_ACTIONS`, `MAX_STEPS_PER_PLAN`, and `MAX_PLANNING_TURNS`
+in [the Python CLI](python-services/cli/run.py).
+
+The model receives the limits and remaining budgets on every turn, even when
+older context is trimmed. After either budget is exhausted, the CLI permits one
+additional summary-only response with no further browser actions and reports the
+stopping reason. If no valid summary is returned, it explicitly warns that the
+task may be incomplete. Budgets reset for each user instruction in the REPL.
+
+The model plans actions for the current page, and the CLI executes them
+locally without another model request between steps. Navigation, opening a dialog,
+or an action failure ends the batch early; other observed page changes are
+reviewed after the batch. The CLI uses exact, approved, and accessibility-similarity selector
+resolution for those batches, without its separate LLM selector fallback. The
+interactive CLI retains visited-page evidence and recent actions between user
+instructions. Research navigation is limited to observed HTTP(S) links or a URL
+supplied by the user; it does not authorize form submission or state-changing
+interactions. The agent reports when it cannot finish rather than inventing
+missing facts. After each completed plan, the model can continue with another
+plan or return an evidence-grounded final outcome; a completed batch alone is
+not treated as completion of the entire user goal.
+
+The chosen provider's model is always tried first. On a rate limit (429),
+server error such as 503, timeout (90 seconds), or a prompt that exceeds a
+model's input cap, LiteLLM retries where useful and then falls back in order:
+the chosen provider's fallback model, then every other provider whose key is
+set (its model, then its fallback model). The CLI logs the routing order at the
+first request and warns whenever a fallback answers. Failing models are cooled
+down for 30 seconds. Set `LLM_CROSS_PROVIDER_FALLBACK=false` to stay on the
+chosen provider. Prompt trimming uses the chosen provider's input cap: Groq
+6,000 estimated tokens, Google AI Studio and NVIDIA 30,000. Input estimation
+uses one token per three UTF-8 bytes plus message overhead, not an exact model
+tokenizer. The CLI logs reported usage, including cached prompt tokens. Groq
+and Gemini cache matching prompt prefixes automatically, so the system prompt
+stays at the start of each request; caching reduces cost and latency but does
+not preserve conversation state between requests.
+
+For example, asking `Who are the deputy HODs of the department on https://doece.tcioe.edu.np/`
+lets the agent choose relevant staff or administration links instead of limiting
+its answer to the homepage. Answers depend on what the website actually exposes.
+
+Use `--dry-run` to inspect the next proposed action without executing it;
+later actions depend on fresh page evidence. Set the provider's model variable
+in `.env` to choose a different model. Natural-language mode currently supports `click`,
+`type`, `check_visible`, `check_contains`, `goto`, and `wait_for_change` actions.
+
+After each action the agent records an observation: a diff of the interactive
+elements and page text (for example a button changing from `Send` to
+`Sending...`), plus browser events such as console messages, page errors,
+alerts, failed requests, and the HTTP status of form or API requests. When an
+action batch changes the page or produces events, the model reviews this
+evidence and can request `wait_for_change` (value: maximum seconds, default 10,
+max 30) to wait for a pending result before reporting the outcome. Alerts and
+confirms are accepted automatically; prompts are dismissed.
 
 ### Expanded Playground Scenario
 

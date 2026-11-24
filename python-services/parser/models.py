@@ -1,11 +1,20 @@
 from dataclasses import dataclass, field
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class ActionScope:
+    """Optional exact container scope; an empty name selects an unnamed container."""
+    role: Literal["dialog", "alertdialog", "form"]
+    name: str
 
 
 @dataclass
 class ParsedStep:
-    action: str           # goto | type | click | check_visible | check_contains
+    action: str           # goto | type | click | check_visible | check_contains | wait_for_change
     target: str
-    value: str | None = None   # only for type and check_contains
+    value: str | None = None   # type/check_contains value, or wait_for_change seconds
+    scope: ActionScope | None = None
 
 
 @dataclass
@@ -37,6 +46,7 @@ class StepExecutionResult:
     new_selector: str | None = None
     resolution_strategy: str | None = None
     confidence: float | None = None
+    scope: ActionScope | None = None
 
 
 @dataclass

@@ -1,10 +1,12 @@
 from dataclasses import dataclass, field
-from playwright.async_api import Page
+from typing import Literal
+from playwright.async_api import Locator, Page
 
 from extractors.accessibility import extract_accessibility_tree
 from stores.approval_store import find_approved_mapping
 from utils.logger import log_info, log_success, log_warning
 from parser.natural_language import resolve_button_with_llm
+from parser.models import ActionScope
 
 
 # ── known synonym pairs ────────────────────────────────────────────────────────
@@ -77,21 +79,30 @@ class ResolutionResult:
                                    # accessibility_text_similarity | unresolved
     confidence: float
     estimated_cost_usd: float
-    old_selector: str
+    old_selector: str | None
     new_selector: str | None
     attempts: list[ResolutionAttempt] = field(default_factory=list)
+    resolved_role: Literal["button", "link"] = "button"
 
 
 # ── main resolver ─────────────────────────────────────────────────────────────
 
-async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
+async def resolve_button(
+    page: Page,
+    target_name: str,
+    allow_llm_fallback: bool = True,
+    scope: ActionScope | None = None,
+) -> ResolutionResult:
     """
-    Try to resolve a button name through four tiers:
+    Try to resolve a button or link name through four tiers:
       Tier 1 — exact role match
       Tier 2 — approved memory (from DB)
       Tier 3 — accessibility text similarity
       Tier 4 — vision/LLM fallback (stub for LLM team)
     """
+    root = await resolve_scope(page, scope)
+    if scope is not None:
+        log_info(f'Resolving "{target_name}" only within {scope.role} "{scope.name}".')
     attempts: list[ResolutionAttempt] = []
     old_selector = f'role=button[name="{target_name}"]'
 
@@ -101,15 +112,14 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
 
     tier1 = ResolutionAttempt(
         tier="exact_role_match",
-        description=f'Try exact button name "{target_name}"',
+        description=f'Try exact button or link name "{target_name}"',
         status="failed",
         confidence=0.0,
         estimated_cost_usd=0.0,
     )
 
     try:
-        locator = page.get_by_role("button", name=target_name)
-        await locator.wait_for(state="visible", timeout=1000)
+        role = await _find_interactive_role(root, target_name)
 
         tier1.status     = "passed"
         tier1.confidence = 1.0
@@ -125,8 +135,9 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
             confidence=1.0,
             estimated_cost_usd=0.0,
             old_selector=None,
-            new_selector=f'role=button[name="{target_name}"]',
+            new_selector=f'role={role}[name="{target_name}"]',
             attempts=attempts,
+            resolved_role=role,
         )
 
     except Exception as error:
@@ -150,6 +161,7 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
         mapping = await find_approved_mapping(target_name)
 
         if mapping:
+            role = await _find_interactive_role(root, mapping["new_target"])
             tier2.status           = "passed"
             tier2.confidence       = 1.0
             tier2.approved_mapping = {
@@ -172,8 +184,9 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
                 confidence=1.0,
                 estimated_cost_usd=0.0,
                 old_selector=old_selector,
-                new_selector=f'role=button[name="{mapping["new_target"]}"]',
+                new_selector=f'role={role}[name="{mapping["new_target"]}"]',
                 attempts=attempts,
+                resolved_role=role,
             )
 
         tier2.error = "No approved mapping found."
@@ -191,19 +204,19 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
 
     tier3 = ResolutionAttempt(
         tier="accessibility_text_similarity",
-        description=f'Search accessibility snapshot for button similar to "{target_name}"',
+        description=f'Search accessibility snapshot for button or link similar to "{target_name}"',
         status="failed",
         confidence=0.0,
         estimated_cost_usd=0.0,
     )
 
     try:
-        snapshot = await extract_accessibility_tree(page)
+        snapshot = await extract_accessibility_tree(page, root=root) if isinstance(root, Locator) else await extract_accessibility_tree(page)
 
         if snapshot:
             candidates = [
                 node for node in snapshot.nodes
-                if node.role == "button"
+                if node.role in ("button", "link") and node.visible and node.name
             ]
 
             scored = sorted(
@@ -221,6 +234,8 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
                 tier3.best_candidate = best_node.name
 
                 if best_score >= SIMILARITY_THRESHOLD:
+                    role = "link" if best_node.role == "link" else "button"
+                    await find_interactive_locator(root, role, best_node.name)
                     tier3.status = "passed"
                     attempts.append(tier3)
 
@@ -238,8 +253,9 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
                         confidence=best_score,
                         estimated_cost_usd=0.0,
                         old_selector=old_selector,
-                        new_selector=f'role=button[name="{best_node.name}"]',
+                        new_selector=f'role={role}[name="{best_node.name}"]',
                         attempts=attempts,
+                        resolved_role=role,
                     )
 
                 tier3.error = (
@@ -247,7 +263,7 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
                     f"scored {best_score:.2f} — below threshold {SIMILARITY_THRESHOLD}."
                 )
             else:
-                tier3.error = "No button candidates found in accessibility snapshot."
+                tier3.error = "No button or link candidates found in accessibility snapshot."
 
         else:
             tier3.error = "Accessibility snapshot returned None."
@@ -268,29 +284,47 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
         tier="llm_fallback",
         description=(
             f'Ask LLM to identify the best match for "{target_name}" '
-            f'from visible button names.'
+            f'from visible button and link names.'
         ),
         status="failed",
         confidence=0.0,
         estimated_cost_usd=0.004,
     )
 
+    if not allow_llm_fallback:
+        tier4.status = "skipped"
+        tier4.estimated_cost_usd = 0.0
+        tier4.error = "LLM fallback disabled for this action batch."
+        attempts.append(tier4)
+        total_cost = sum(attempt.estimated_cost_usd for attempt in attempts)
+        return ResolutionResult(
+            target_name=target_name,
+            resolved_name=None,
+            was_healed=False,
+            resolution_strategy="unresolved",
+            confidence=0.0,
+            estimated_cost_usd=total_cost,
+            old_selector=old_selector,
+            new_selector=None,
+            attempts=attempts,
+        )
+
     try:
         # collect visible button names from accessibility snapshot
-        snapshot   = await extract_accessibility_tree(page)
+        snapshot   = await extract_accessibility_tree(page, root=root) if isinstance(root, Locator) else await extract_accessibility_tree(page)
         candidates = []
 
         if snapshot:
             candidates = [
                 node.name
                 for node in snapshot.nodes
-                if node.role == "button"
+                if node.role in ("button", "link")
                 and node.visible
                 and node.name
             ]
 
         if not candidates:
-            tier4.error = "No visible button candidates found for LLM."
+            tier4.error = "No visible button or link candidates found for LLM."
             attempts.append(tier4)
             log_warning("Tier 4 skipped — no candidates.")
 
@@ -300,8 +334,7 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
             if resolved_name:
                 # verify it actually exists on the page
                 try:
-                    locator = page.get_by_role("button", name=resolved_name)
-                    await locator.wait_for(state="visible", timeout=2000)
+                    role = await _find_interactive_role(root, resolved_name)
 
                     tier4.status         = "passed"
                     tier4.confidence     = 0.75
@@ -321,8 +354,9 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
                         confidence=0.75,
                         estimated_cost_usd=0.004,
                         old_selector=old_selector,
-                        new_selector=f'role=button[name="{resolved_name}"]',
+                        new_selector=f'role={role}[name="{resolved_name}"]',
                         attempts=attempts,
+                        resolved_role=role,
                     )
 
                 except Exception:
@@ -359,6 +393,57 @@ async def resolve_button(page: Page, target_name: str) -> ResolutionResult:
 
 # ── scoring ───────────────────────────────────────────────────────────────────
 
+async def resolve_scope(page: Page, scope: ActionScope | None) -> Page | Locator:
+    """Keep legacy page-wide lookup unless an exact, unique visible container is requested."""
+    if scope is None:
+        return page
+    if scope.role == "form" and not scope.name:
+        root = page.locator("form,[role=form]").and_(page.locator(":visible"))
+        await root.first.wait_for(state="visible", timeout=1000)
+        names = await root.evaluate_all("""elements => elements.map(element =>
+            (element.getAttribute("aria-label") || (element.getAttribute("aria-labelledby") || "")
+                .split(/\\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ")).trim()
+        )""")
+        unnamed = [index for index, name in enumerate(names) if not name]
+        if len(unnamed) != 1:
+            raise ValueError(f"Expected one visible unnamed form scope, found {len(unnamed)}.")
+        return root.nth(unnamed[0])
+    else:
+        root = page.get_by_role(scope.role, name=scope.name, exact=True).and_(page.locator(":visible"))
+    await root.first.wait_for(state="visible", timeout=1000)
+    if await root.count() != 1:
+        raise ValueError(f'Ambiguous scope {scope.role} "{scope.name}"; expected one visible container.')
+    return root
+
+
+async def _find_interactive_role(
+    page: Page | Locator, name: str,
+) -> Literal["button", "link"]:
+    for role in ("button", "link"):
+        try:
+            await find_interactive_locator(page, role, name)
+            return role
+        except Exception:
+            if role == "link":
+                raise
+    raise ValueError(f'No button or link matched "{name}".')
+
+
+async def find_interactive_locator(
+    page: Page | Locator, role: Literal["button", "link"], name: str,
+) -> Locator:
+    locator = page.get_by_role(role, name=name, exact=True).filter(visible=True)
+    await locator.first.wait_for(state="visible", timeout=1000)
+    if await locator.count() > 1:
+        destinations = await locator.evaluate_all(
+            "elements => elements.map(element => element.getAttribute('href') "
+            "? new URL(element.getAttribute('href'), element.baseURI).href : null)"
+        )
+        if role != "link" or None in destinations or len(set(destinations)) != 1:
+            raise ValueError(f'Ambiguous {role} target "{name}".')
+    return locator.first
+
+
 def _score_candidate(expected: str, actual: str) -> float:
     """
     Score how likely `actual` is the same button as `expected`.
@@ -366,6 +451,9 @@ def _score_candidate(expected: str, actual: str) -> float:
     """
     norm_expected = _normalize(expected)
     norm_actual   = _normalize(actual)
+
+    if not norm_expected or not norm_actual:
+        return 0.0
 
     # exact match
     if norm_expected == norm_actual:
