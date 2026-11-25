@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, field
 
 from extractors.accessibility import AccessibilitySnapshot, AccessibilityNode
 from parser.llm_client import budgeted_completion, estimate_input_tokens, get_provider
-from utils.logger import log_info
+from utils.logger import log_info, log_warning
 
 
 SYSTEM_PROMPT = """You are a concise website research assistant and QA agent. Work toward the user's goal, not just the current page. Infer the necessary actions without requiring the user to supply explicit steps. You receive fresh page evidence whenever navigation, a visible page change, or a failed action requires replanning.
@@ -49,6 +49,10 @@ class InstructionResponse:
     steps_json: str | None = None
     history_content: str | None = None
     sources: list[str] = field(default_factory=list)
+
+
+class InvalidLlmResponseError(ValueError):
+    """The provider answered, but its response cannot be safely used."""
 
 
 # ── snapshot cache ─────────────────────────────────────────────────────────────
@@ -207,6 +211,40 @@ async def respond_to_instruction_with_cache(
     snapshot_cache:       dict[str, _CachedSnapshot] | None = None,
     after_action:         bool = False,
 ) -> tuple[InstructionResponse, dict[str, _CachedSnapshot]]:
+    """Retry an unusable response once without executing or replaying actions."""
+    try:
+        return await _respond_to_instruction_once(
+            instruction, snapshot, page_title, page_text, conversation_history,
+            agent_context, snapshot_cache, after_action,
+        )
+    except InvalidLlmResponseError as error:
+        log_warning(f"Unusable LLM response: {error} Retrying plan generation once.")
+
+    retry_context = copy.deepcopy(agent_context or {})
+    retry_context["feedback"] = " ".join(filter(None, [
+        retry_context.get("feedback"),
+        "The previous LLM response was rejected as empty, truncated, or invalid. "
+        "Return one complete JSON object matching the required response schema, "
+        "without markdown or prose outside JSON. Keep it concise to fit the output limit. "
+        "No browser actions were executed from the rejected response; use the supplied "
+        "action history and do not repeat actions already performed.",
+    ]))
+    return await _respond_to_instruction_once(
+        instruction, snapshot, page_title, page_text, conversation_history,
+        retry_context, snapshot_cache, after_action,
+    )
+
+
+async def _respond_to_instruction_once(
+    instruction:          str,
+    snapshot:             AccessibilitySnapshot,
+    page_title:           str,
+    page_text:            str,
+    conversation_history: list[dict[str, str]] | None = None,
+    agent_context:        dict | None = None,
+    snapshot_cache:       dict[str, _CachedSnapshot] | None = None,
+    after_action:         bool = False,
+) -> tuple[InstructionResponse, dict[str, _CachedSnapshot]]:
     """
     Returns (InstructionResponse, updated_snapshot_cache).
     """
@@ -324,7 +362,7 @@ async def respond_to_instruction_with_cache(
     response = await budgeted_completion(messages, temperature=0.1)
 
     if not response.choices:
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} returned no completion choices."
         )
 
@@ -333,7 +371,7 @@ async def respond_to_instruction_with_cache(
     content = message.content
 
     if not content or not content.strip():
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} returned empty content. "
             f"finish_reason={choice.finish_reason}, "
             f"usage={response.usage}, "
@@ -341,7 +379,7 @@ async def respond_to_instruction_with_cache(
         )
 
     if choice.finish_reason == "length":
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} response was truncated because the completion "
             "token limit was reached."
         )
@@ -361,23 +399,23 @@ async def respond_to_instruction_with_cache(
     try:
         payload = json.loads(json_text)
     except json.JSONDecodeError as error:
-        raise ValueError(f"{provider.label} returned invalid JSON: {error}") from error
+        raise InvalidLlmResponseError(f"{provider.label} returned invalid JSON: {error}") from error
 
     if not isinstance(payload, dict):
-        raise ValueError(f"{provider.label} response must be a JSON object.")
+        raise InvalidLlmResponseError(f"{provider.label} response must be a JSON object.")
 
     kind = payload.get("kind")
     if (agent_context or {}).get("final_response_only") and (
         kind not in ("answer", "done") or payload.get("steps") != []
     ):
-        raise ValueError(f'{provider.label} final summary must have kind "answer" or "done" with empty steps.')
+        raise InvalidLlmResponseError(f'{provider.label} final summary must have kind "answer" or "done" with empty steps.')
     if kind in ("answer", "done"):
         answer = payload.get("answer")
         if not isinstance(answer, str) or not answer.strip():
-            raise ValueError(f'{provider.label} final response must contain a non-empty "answer".')
+            raise InvalidLlmResponseError(f'{provider.label} final response must contain a non-empty "answer".')
         sources = payload.get("sources", [])
         if not isinstance(sources, list) or any(not isinstance(url, str) for url in sources):
-            raise ValueError(f'{provider.label} "sources" must be a list of URL strings.')
+            raise InvalidLlmResponseError(f'{provider.label} "sources" must be a list of URL strings.')
         return InstructionResponse(
             kind=kind,
             answer=answer.strip(),
@@ -392,7 +430,7 @@ async def respond_to_instruction_with_cache(
             history_content=content,
         ), updated_cache
 
-    raise ValueError(f'{provider.label} response must have kind "answer", "browse", "test", or "done" with valid fields.')
+    raise InvalidLlmResponseError(f'{provider.label} response must have kind "answer", "browse", "test", or "done" with valid fields.')
 
 
 async def respond_to_instruction(

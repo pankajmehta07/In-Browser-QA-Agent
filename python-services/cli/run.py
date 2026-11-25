@@ -20,6 +20,7 @@ from extractors.accessibility import extract_accessibility_tree
 from parser.llm_output_parser import parse_llm_output
 from parser.llm_client import PROVIDERS, set_provider
 from parser.natural_language import respond_to_instruction_with_cache as respond_to_instruction
+from parser.natural_language import InvalidLlmResponseError
 from parser.step_runner import RepeatedClickError, run_steps
 
 from utils.logger import log_step, log_success, log_error, log_info, log_warning, console
@@ -237,6 +238,7 @@ async def process_natural_language_instruction(
     if explicit_url:
         known_urls.add(explicit_url)
     feedback = None
+    consecutive_response_failures = 0
     # research_only = False
     monitor = session_state.get("monitor")
     if monitor is None or monitor.page is not session.page:
@@ -309,10 +311,25 @@ async def process_natural_language_instruction(
                 instruction, snapshot, page_title, page_text,
                 (conversation_history or [])[-12:], agent_context,
             )
+        except InvalidLlmResponseError as error:
+            consecutive_response_failures += 1
+            log_warning(f"LLM response remained unusable after retry: {error}")
+            if consecutive_response_failures >= 2 or final_response_only:
+                log_error("Stopping after repeated unusable LLM responses or exhausted planning budget.")
+                break
+            feedback = " ".join(filter(None, [
+                feedback,
+                "No usable LLM response was generated, even after a retry. "
+                "Return concise complete JSON using the current evidence. "
+                "No actions were executed from those responses; do not replay previous actions.",
+            ]))
+            log_warning("Requesting another planning turn with fresh page evidence.")
+            continue
         except Exception as error:
             log_error(f"Could not interpret the instruction: {error}")
             return
 
+        consecutive_response_failures = 0
         if response.kind in ("answer", "done"):
             if any(url not in evidence for url in response.sources):
                 feedback = "The proposed answer cited an unvisited page. Use only observed supporting evidence."
