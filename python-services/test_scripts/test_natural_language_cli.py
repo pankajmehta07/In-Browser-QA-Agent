@@ -270,6 +270,42 @@ class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("at most 8", context["feedback"])
         self.assertIn("No actions from this plan were executed", context["feedback"])
 
+    async def test_mixed_valid_and_invalid_steps_execute_nothing(self):
+        invalid = InstructionResponse(kind="test", steps_json=json.dumps([
+            {"action": "click", "target": "Send"},
+            {"action": "type", "target": "Name"},
+        ]))
+        _, run_action, _ = await self._run_responses([
+            invalid, InstructionResponse(kind="done", answer="Stopped without executing the invalid plan"),
+        ])
+        run_action.assert_not_awaited()
+
+    async def test_repeated_schema_failures_stop_without_executing_actions(self):
+        page = _FakePage("https://example.com/")
+        completion = SimpleNamespace(
+            choices=[SimpleNamespace(
+                message=SimpleNamespace(content='{"kind":"test","steps":[{"action":"type","target":"Name"}]}'),
+                finish_reason="stop",
+            )],
+            usage=None, model="test",
+        )
+        provider = SimpleNamespace(name="test", label="Test", model="test", max_input_tokens=30000)
+        call = AsyncMock(return_value=completion)
+        with patch("parser.natural_language.get_provider", return_value=provider), \
+             patch("parser.natural_language.budgeted_completion", call), \
+             patch("cli.run.extract_accessibility_tree", new_callable=AsyncMock,
+                   return_value=AccessibilitySnapshot(url=page.url, total_count=0)), \
+             patch("cli.run.run_steps", new_callable=AsyncMock) as execute, \
+             patch("cli.run.log_error") as error:
+            await process_natural_language_instruction(
+                SimpleNamespace(page=page), "Enter a name", dry_run=False,
+                session_state={"evidence": {}, "actions": []},
+            )
+        self.assertEqual(call.await_count, 4)
+        execute.assert_not_awaited()
+        self.assertTrue(any("Stopping after repeated unusable LLM responses" in entry.args[0]
+                            for entry in error.call_args_list))
+
     async def test_remaining_total_limit_and_no_actions_after_exhaustion(self):
         model_call, run_action, warning = await self._run_responses([
             self._plan(0, 8), self._plan(8, 8), self._plan(16, 8),

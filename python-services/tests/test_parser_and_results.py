@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from core.root_cause import explain_failure
@@ -41,6 +42,54 @@ class ParserContracts(unittest.TestCase):
         result = parse_llm_output('[{"action":')
         self.assertFalse(result.success)
         self.assertIn("JSON", result.error)
+
+    def test_invalid_steps_reject_the_entire_plan_without_coercion(self):
+        invalid_steps = [
+            {"action": "click", "target": 123},
+            {"action": "type", "target": "Email", "value": ["not-a-string"]},
+            {"action": ["click"], "target": "Login"},
+            {"action": "click", "target": "Login", "unexpected": True},
+            {"action": "click", "target": "Login", "value": "unused"},
+            {"action": "type", "target": "Email", "value": " "},
+            {"action": "click", "target": " "},
+            {"action": "click", "target": "Login", "scope": {"role": "region", "name": ""}},
+            {"action": "wait_for_change", "target": "Result", "scope": {"role": "form", "name": ""}},
+        ]
+        for step in invalid_steps:
+            with self.subTest(step=step):
+                result = parse_llm_output(json.dumps([{"action": "click", "target": "Login"}, step]))
+                self.assertFalse(result.success)
+                self.assertEqual(result.steps, [])
+                self.assertTrue(result.error)
+
+    def test_empty_plan_is_rejected(self):
+        self.assertFalse(parse_llm_output("[]").success)
+
+    def test_wait_timeout_is_validated_instead_of_defaulted_or_clamped(self):
+        for value in ["invalid", "NaN", "Infinity", "0", "31", 10]:
+            with self.subTest(value=value):
+                result = parse_llm_output(json.dumps([
+                    {"action": "wait_for_change", "target": "Result", "value": value},
+                ]))
+                self.assertFalse(result.success)
+        for value in [None, "1", "2.5", "30"]:
+            with self.subTest(value=value):
+                result = parse_llm_output(json.dumps([
+                    {"action": "wait_for_change", "target": "Result", "value": value},
+                ]))
+                self.assertTrue(result.success)
+                self.assertEqual(result.steps[0].value, value)
+
+    def test_scoped_steps_keep_the_runner_dataclass_contract(self):
+        result = parse_llm_output(json.dumps([
+            {"action": "click", "target": " Save ", "scope": {"role": "dialog", "name": " Project "}},
+            {"action": "type", "target": "Name", "value": "Ada", "scope": {"role": "form", "name": ""}},
+        ]))
+        self.assertTrue(result.success)
+        self.assertEqual(result.steps[0].target, "Save")
+        self.assertEqual(result.steps[0].scope.name, "Project")
+        self.assertEqual(result.steps[1].scope.name, "")
+        self.assertIsInstance(hash(result.steps[0].scope), int)
 
 
 class ResultContracts(unittest.TestCase):
