@@ -16,6 +16,9 @@ litellm.suppress_debug_info = True
 # Fallbacks are reported by this module; LiteLLM's per-call warnings (e.g. Gemini 3 temperature deprecation) are noise here.
 logging.getLogger("LiteLLM").setLevel(logging.ERROR)
 
+PROPOSER_SUFFIX = "-proposer"
+JUDGE_SUFFIX = "-judge"
+
 
 @dataclass(frozen=True)
 class LLMProvider:
@@ -39,6 +42,17 @@ class LLMProvider:
     @property
     def fallback_model(self) -> str | None:
         return os.getenv(self.model_env.replace("_MODEL", "_FALLBACK_MODEL")) or self.default_fallback_model
+
+    @property
+    def proposer_model(self) -> str:
+        """Weaker model that drafts action plans."""
+        return os.getenv(self.model_env.replace("_MODEL", "_PROPOSER_MODEL")) or self.fallback_model or self.model
+
+    @property
+    def judge_model(self) -> str | None:
+        """Stronger model that reviews proposed plans; None when it would be the proposer itself."""
+        model = os.getenv(self.model_env.replace("_MODEL", "_JUDGE_MODEL")) or self.model
+        return model if model != self.proposer_model else None
 
     @property
     def api_key(self) -> str | None:
@@ -150,26 +164,44 @@ def _deployment(group: str, provider: LLMProvider, model: str) -> dict:
     }
 
 
-def _model_groups(primary: LLMProvider) -> list[tuple[str, LLMProvider, str]]:
-    """Ordered (group, provider, model) chain: chosen provider first, then other configured providers."""
+def _providers_in_order(primary: LLMProvider) -> list[LLMProvider]:
     providers = [primary]
     if _cross_provider_fallback_enabled():
         providers += [p for p in PROVIDERS.values() if p.name != primary.name and p.api_key]
+    return providers
+
+
+def _model_groups(primary: LLMProvider) -> list[tuple[str, LLMProvider, str]]:
+    """Ordered (group, provider, model) chain: chosen provider first, then other configured providers."""
     groups = []
-    for provider in providers:
+    for provider in _providers_in_order(primary):
         groups.append((provider.name, provider, provider.model))
         if provider.fallback_model and provider.fallback_model != provider.model:
             groups.append((f"{provider.name}-fallback", provider, provider.fallback_model))
     return groups
 
 
+def _role_groups(primary: LLMProvider) -> list[tuple[str, LLMProvider, str]]:
+    """Proposer group per provider, plus a judge group where a distinct stronger model exists."""
+    groups = []
+    for provider in _providers_in_order(primary):
+        groups.append((provider.name + PROPOSER_SUFFIX, provider, provider.proposer_model))
+        if provider.judge_model:
+            groups.append((provider.name + JUDGE_SUFFIX, provider, provider.judge_model))
+    return groups
+
+
 def _build_router(primary: LLMProvider) -> Router:
     groups = _model_groups(primary)
-    chain = [group for group, _, _ in groups[1:]]
+    roles = _role_groups(primary)
+    proposers = [group for group, _, _ in roles if group.endswith(PROPOSER_SUFFIX)]
+    # Judge groups get no chain: a plan is only ever judged by its own provider's stronger model.
+    chains = {primary.name: [group for group, _, _ in groups[1:]], proposers[0]: proposers[1:]}
+    fallbacks = [{group: chain} for group, chain in chains.items() if chain]
     return Router(
-        model_list=[_deployment(group, provider, model) for group, provider, model in groups],
-        fallbacks=[{primary.name: chain}] if chain else [],
-        context_window_fallbacks=[{primary.name: chain}] if chain else [],
+        model_list=[_deployment(group, provider, model) for group, provider, model in groups + roles],
+        fallbacks=fallbacks,
+        context_window_fallbacks=fallbacks,
         enable_pre_call_checks=True,
         retry_policy=RetryPolicy(
             AuthenticationErrorRetries=0,
@@ -196,26 +228,65 @@ def _get_router() -> tuple[Router, LLMProvider]:
     if _router is None or _router_provider != provider.name:
         _router, _router_provider = _build_router(provider), provider.name
         chain = " -> ".join(f"{p.label} ({model})" for _, p, model in _model_groups(provider))
-        log_info(f"LLM routing order: {chain}")
+        log_info(f"Default LLM routing order (non-proposer calls): {chain}")
+        proposers = " -> ".join(
+            f"{p.label} ({p.proposer_model})" for p in _providers_in_order(provider)
+        )
+        log_info(f"CLI proposer routing order: {proposers}. Judges never fall back.")
     return _router, provider
 
 
-async def budgeted_completion(messages: list[dict[str, str]], **options):
-    """Complete a chat request on the chosen provider, retrying and falling back via LiteLLM."""
-    router, provider = _get_router()
+def proposer_group(provider: LLMProvider) -> str:
+    """Router group for a provider's proposer model; the chosen provider's group falls back to other proposers."""
+    return provider.name + PROPOSER_SUFFIX
+
+
+def judge_for(proposed_by: str | None) -> tuple[str, LLMProvider] | None:
+    """Judge group and provider for a plan written by a proposer group, or None when no stronger model exists."""
+    if not proposed_by or not proposed_by.endswith(PROPOSER_SUFFIX):
+        return None
+    provider = PROVIDERS.get(proposed_by.removesuffix(PROPOSER_SUFFIX))
+    if provider is None or not provider.api_key or not provider.judge_model:
+        return None
+    return provider.name + JUDGE_SUFFIX, provider
+
+
+def served_group(response, requested: str) -> str:
+    """Router group that actually produced a response."""
+    return (getattr(response, "_hidden_params", None) or {}).get("model_id") or requested
+
+
+async def budgeted_completion(messages: list[dict[str, str]], *, group: str | None = None, **options):
+    """Complete a chat request, retrying and falling back via LiteLLM.
+
+    Without a group, the chosen provider's model chain answers. A proposer group falls back
+    only to other providers' proposers; a judge group never falls back.
+    """
+    router, primary = _get_router()
+    group = group or primary.name
+    provider = PROVIDERS.get(group.split("-", 1)[0], primary)
+    if group.endswith(PROPOSER_SUFFIX):
+        model = provider.proposer_model
+    elif group.endswith(JUDGE_SUFFIX):
+        model = provider.judge_model
+        options["disable_fallbacks"] = True
+    else:
+        model = provider.model
     if estimate_input_tokens(messages) > provider.max_input_tokens:
         raise ValueError(f"{provider.label} request exceeds the estimated per-request token limit.")
 
     try:
-        response = await router.acompletion(model=provider.name, messages=messages, **options)
+        response = await router.acompletion(model=group, messages=messages, **options)
     except Exception as error:
+        if group.endswith(JUDGE_SUFFIX):
+            raise RuntimeError(f"{provider.label} judge model ({model}) request failed: {error}") from error
         raise RuntimeError(
             f"All configured LLM providers failed: {error}. Try again later or choose another provider."
         ) from error
 
-    served_by = (getattr(response, "_hidden_params", None) or {}).get("model_id") or provider.name
-    if served_by != provider.name:
-        log_warning(f"{provider.label} ({provider.model}) was unavailable; answered by fallback '{served_by}' ({response.model}).")
+    served_by = served_group(response, group)
+    if served_by != group:
+        log_warning(f"{provider.label} ({model}) was unavailable; answered by fallback '{served_by}' ({response.model}).")
     if response.usage is not None:
         prompt_details = getattr(response.usage, "prompt_tokens_details", None)
         cached_tokens = getattr(prompt_details, "cached_tokens", 0) or 0

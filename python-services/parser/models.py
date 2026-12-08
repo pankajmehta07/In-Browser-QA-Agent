@@ -57,3 +57,12 @@ class RunResult:
     failed_steps: int
     duration_ms: int
     steps: list[StepExecutionResult] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PlanReview:
+    """Judge outcome for a proposed plan; "unavailable" leaves semantic validation to the user."""
+    status: Literal["approved", "rejected", "unavailable"]
+    reason: str
+    issues: tuple[str, ...] = ()
+    judge: str | None = None  # label of the judging model, when one was available

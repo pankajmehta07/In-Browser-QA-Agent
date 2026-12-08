@@ -20,10 +20,14 @@ from extractors.accessibility import extract_accessibility_tree
 from parser.llm_output_parser import parse_llm_output
 from parser.llm_client import PROVIDERS, set_provider
 from parser.natural_language import respond_to_instruction_with_cache as respond_to_instruction
+from parser.natural_language import InvalidLlmResponseError
+from parser.models import ParsedStep, PlanReview
+from parser.plan_judge import judge_plan
 from parser.step_runner import RepeatedClickError, run_steps
 
 from utils.logger import log_step, log_success, log_error, log_info, log_warning, console
 from utils.printer import print_page_content, print_accessibility_snapshot, print_audit_report, print_parse_result, print_run_result, print_root_cause, print_classified_result
+from utils.printer import print_proposed_plan, print_plan_review
 from utils.serializer import serialize_report
 from utils.file_writer import generate_filename, save_report_to_file
 
@@ -218,6 +222,47 @@ async def cmd_run_steps(
         log_success(f"Saved to DB → {report.saved_run_id}")
 
 
+def is_read_only_navigation(steps: list[ParsedStep], known_urls: set[str]) -> bool:
+    """Plans that only open observed or user-provided HTTP(S) URLs run without review or approval."""
+    return all(
+        step.action == "goto" and step.target in known_urls
+        and urlsplit(step.target).scheme in ("http", "https")
+        for step in steps
+    )
+
+
+def request_plan_approval(review: PlanReview) -> tuple[str, str]:
+    """Ask the user to approve, stop, or revise a presented plan.
+
+    Returns ("approve" | "stop" | "revise" | "follow_judge", the user's revision feedback).
+    Only an explicit yes approves; input that cannot be read counts as not approved.
+    """
+    rejected = review.status == "rejected"
+    console.print(
+        f"[y] run it{' anyway' if rejected else ''}   [n] stop"
+        + ("   [r] revise using the judge's objections" if rejected else "")
+        + "   or type feedback to have the plan revised",
+        markup=False,
+    )
+    while True:
+        try:
+            answer = input("Approve this plan? ").strip()
+        except (EOFError, OSError):
+            console.print()
+            log_warning("No approval could be read from the terminal.")
+            return "stop", ""
+        choice = answer.lower()
+        if choice in ("y", "yes"):
+            return "approve", ""
+        if choice in ("n", "no"):
+            return "stop", ""
+        if rejected and choice in ("r", "revise"):
+            return "follow_judge", ""
+        if len(answer) > 3:
+            return "revise", answer
+        console.print("Enter y, n, or a sentence of feedback.", markup=False)
+
+
 async def process_natural_language_instruction(
     session,
     instruction: str,
@@ -237,6 +282,8 @@ async def process_natural_language_instruction(
     if explicit_url:
         known_urls.add(explicit_url)
     feedback = None
+    revision_requests: list[str] = []
+    consecutive_response_failures = 0
     # research_only = False
     monitor = session_state.get("monitor")
     if monitor is None or monitor.page is not session.page:
@@ -305,14 +352,32 @@ async def process_natural_language_instruction(
                 "browser_events_since_last_action": monitor.drain(),
                 "feedback": feedback,
             }
+            if revision_requests:
+                agent_context["user_revision_requests"] = list(revision_requests)
             response, _ = await respond_to_instruction(
                 instruction, snapshot, page_title, page_text,
                 (conversation_history or [])[-12:], agent_context,
+                as_proposer=True,
             )
+        except InvalidLlmResponseError as error:
+            consecutive_response_failures += 1
+            log_warning(f"LLM response remained unusable after retry: {error}")
+            if consecutive_response_failures >= 2 or final_response_only:
+                log_error("Stopping after repeated unusable LLM responses or exhausted planning budget.")
+                break
+            feedback = " ".join(filter(None, [
+                feedback,
+                "No usable LLM response was generated, even after a retry. "
+                "Return concise complete JSON using the current evidence. "
+                "No actions were executed from those responses; do not replay previous actions.",
+            ]))
+            log_warning("Requesting another planning turn with fresh page evidence.")
+            continue
         except Exception as error:
             log_error(f"Could not interpret the instruction: {error}")
             return
 
+        consecutive_response_failures = 0
         if response.kind in ("answer", "done"):
             if any(url not in evidence for url in response.sources):
                 feedback = "The proposed answer cited an unvisited page. Use only observed supporting evidence."
@@ -364,10 +429,49 @@ async def process_natural_language_instruction(
             log_warning(f"Plan rejected before execution: {feedback} No actions from this plan were executed.")
             continue
 
+        review = None
+        if not is_read_only_navigation(parse_result.steps, known_urls):
+            review = await judge_plan(
+                instruction, parse_result.steps, snapshot, page_title, page_text,
+                proposed_by=response.proposed_by,
+                recent_actions=session_actions,
+                earlier_instructions=[
+                    message["content"] for message in conversation_history or [] if message["role"] == "user"
+                ],
+                revision_requests=revision_requests,
+            )
+
         if dry_run:
             print_parse_result(parse_result)
+            if review:
+                print_plan_review(review)
             log_success("Dry run complete. No browser actions were executed.")
             return
+
+        if review:
+            print_proposed_plan(parse_result.steps)
+            print_plan_review(review)
+            decision, revision = request_plan_approval(review)
+            if decision == "stop":
+                log_warning("Plan not approved. No actions from this plan were executed.")
+                return
+            if decision != "approve":
+                if decision == "revise":
+                    revision_requests.append(revision)
+                    requested = f"The user's revision request: {revision}"
+                else:
+                    objections = " ".join([review.reason, *review.issues])
+                    requested = f"The user asked you to resolve the judge model's objections: {objections}"
+                feedback = (
+                    "The proposed plan was reviewed and not approved, so no actions from it were executed. "
+                    f"{requested} Rejected plan: {response.steps_json} "
+                    "Return a revised page-local plan, or finish with done if the goal cannot be met."
+                )
+                log_info("Plan not approved. Asking the proposer for a revised plan.")
+                continue
+            log_success("Plan approved by the user.")
+        else:
+            log_info("Read-only navigation to an observed URL; running without approval.")
 
         page_changed = False
         plan_failed = False
@@ -648,7 +752,12 @@ def select_provider_or_exit(name: str):
     except RuntimeError as error:
         log_error(str(error))
         sys.exit(1)
-    log_info(f"Using {provider.label} ({provider.model}).")
+    judge = provider.judge_model
+    log_info(
+        f"Using {provider.label}: {provider.proposer_model} proposes plans; "
+        + (f"{judge} judges them before you approve." if judge
+           else "no stronger judge model is configured, so you validate each plan yourself.")
+    )
 
 
 def prompt_for_provider() -> str:

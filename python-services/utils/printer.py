@@ -2,13 +2,14 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.columns import Columns
 from rich import box
+from rich.markup import escape
 
 from utils.logger import console
 from extractors.page_content import PageContent
 from extractors.accessibility import AccessibilitySnapshot
 from core.auditor import AuditReport
 from core.root_cause import RootCause
-from parser.models import ParseResult, RunResult
+from parser.models import ParsedStep, ParseResult, PlanReview, RunResult
 from helpers.classify_reruns import ClassifiedResult
 
 def print_page_content(content: PageContent):
@@ -379,7 +380,39 @@ def _print_parsed_steps(result: ParseResult):
         )
 
     console.print(table)
-    
+
+
+def print_proposed_plan(steps: list[ParsedStep]):
+    """Show a proposed plan, including container scopes, for the user's review."""
+    table = Table(title=f"Proposed Plan ({len(steps)} steps)", box=box.SIMPLE)
+    table.add_column("#",      style="dim",    width=4)
+    table.add_column("Action", style="cyan",   width=15)
+    table.add_column("Target", style="white",  max_width=40)
+    table.add_column("Value",  style="yellow", max_width=30)
+    table.add_column("Scope",  style="dim",    max_width=30)
+
+    for index, step in enumerate(steps, start=1):
+        scope = f"{step.scope.role} '{step.scope.name}'" if step.scope else "-"
+        table.add_row(str(index), step.action, escape(step.target), escape(step.value or "-"), escape(scope))
+
+    console.print(table)
+
+
+def print_plan_review(review: PlanReview):
+    """Show the judge's verdict, or that the user must validate the plan themselves."""
+    if review.status == "unavailable":
+        title, style = "Not judged - validate this plan yourself", "yellow"
+        body = (
+            f"{escape(review.reason)}\n"
+            "No stronger model reviewed this plan. Check that every step does what you asked before approving."
+        )
+    else:
+        approved = review.status == "approved"
+        title = f"Judge {'approved' if approved else 'rejected'} - {escape(review.judge or 'judge model')}"
+        style = "green" if approved else "red"
+        body = escape(review.reason) + "".join(f"\n- {escape(issue)}" for issue in review.issues)
+    console.print(Panel(body, title=title, border_style=style))
+
 
 def print_run_result(result: RunResult):
     """

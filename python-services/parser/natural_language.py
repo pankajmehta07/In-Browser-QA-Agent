@@ -2,9 +2,12 @@ import copy
 import json
 from dataclasses import asdict, dataclass, field
 
+from pydantic import ValidationError
+
 from extractors.accessibility import AccessibilitySnapshot, AccessibilityNode
-from parser.llm_client import budgeted_completion, estimate_input_tokens, get_provider
-from utils.logger import log_info
+from parser.llm_client import budgeted_completion, estimate_input_tokens, get_provider, proposer_group, served_group
+from parser.llm_schema import FinalResponse, RESPONSE_ADAPTER, validation_error_summary
+from utils.logger import log_info, log_warning
 
 
 SYSTEM_PROMPT = """You are a concise website research assistant and QA agent. Work toward the user's goal, not just the current page. Infer the necessary actions without requiring the user to supply explicit steps. You receive fresh page evidence whenever navigation, a visible page change, or a failed action requires replanning.
@@ -31,7 +34,9 @@ Supported actions:
 - check_visible: target is visible text or a heading to assert.
 - check_contains: target is a labeled field; value is the expected field value.
 - goto: target is an observed or explicitly user-provided HTTP(S) URL to open, or the accessible name of a visible navigation button or link to activate. If that page is already loaded, its heading may be used to confirm it.
-- wait_for_change: target briefly describes the expected change (for example "contact form submission result"); optional value is the maximum seconds to wait (default 10, max 30). It waits until the page changes and settles, and fails if nothing changes.
+- wait_for_change: target briefly describes the expected change (for example "contact form submission result"); optional value is a string containing a finite number of seconds from 1 to 30 (default "10"). It waits until the page changes and settles, and fails if nothing changes.
+
+Use only the fields listed in these response and action shapes. Targets and required values must be non-empty strings, not numbers, arrays, or objects. Only type, check_contains, and wait_for_change accept a non-null value. Final answer and done responses must always include steps: []; test and browse must have a null or omitted answer. Omit scope when it is not needed.
 
 Each executed action records an observation: page_changes (elements that appeared, disappeared, or changed name/disabled/visible state, plus text added or removed), invalid_fields after clicks (visible fields failing native or ARIA validation, with their validation messages, which cover browser validation bubbles that are not part of the page text), and browser_events (console messages, page errors, alerts or other dialogs, failed requests, and responses to form or API requests with their HTTP status). After submitting a form or triggering any asynchronous operation, verify the outcome from this evidence. If the page shows a pending state such as "Sending...", a spinner, or a disabled submit button, use wait_for_change before concluding. Report success messages, validation errors, alerts, HTTP error statuses, and console errors in the done answer; never claim success without such evidence.
 
@@ -49,6 +54,11 @@ class InstructionResponse:
     steps_json: str | None = None
     history_content: str | None = None
     sources: list[str] = field(default_factory=list)
+    proposed_by: str | None = None  # router group of the proposer model that wrote the plan
+
+
+class InvalidLlmResponseError(ValueError):
+    """The provider answered, but its response cannot be safely used."""
 
 
 # ── snapshot cache ─────────────────────────────────────────────────────────────
@@ -206,12 +216,60 @@ async def respond_to_instruction_with_cache(
     agent_context:        dict | None = None,
     snapshot_cache:       dict[str, _CachedSnapshot] | None = None,
     after_action:         bool = False,
+    *,
+    as_proposer:          bool = False,
+) -> tuple[InstructionResponse, dict[str, _CachedSnapshot]]:
+    """Retry an unusable response once without executing or replaying actions.
+
+    With as_proposer, the provider's weaker proposer model drafts the plan for later review.
+    """
+    try:
+        return await _respond_to_instruction_once(
+            instruction, snapshot, page_title, page_text, conversation_history,
+            agent_context, snapshot_cache, after_action, as_proposer=as_proposer,
+        )
+    except InvalidLlmResponseError as error:
+        log_warning(f"Unusable LLM response: {error} Retrying plan generation once.")
+        return await _respond_to_instruction_once(
+            instruction, snapshot, page_title, page_text, conversation_history,
+            agent_context, snapshot_cache, after_action, as_proposer=as_proposer,
+            validation_feedback=(
+                f"The previous response was rejected: {error}\n"
+                "Return one complete JSON object matching the required response schema, "
+                "without markdown or prose outside JSON. Keep it concise to fit the output limit. "
+                "No browser actions were executed from the rejected response; use the supplied "
+                "action history and do not repeat actions already performed."
+            ),
+        )
+
+
+async def _respond_to_instruction_once(
+    instruction:          str,
+    snapshot:             AccessibilitySnapshot,
+    page_title:           str,
+    page_text:            str,
+    conversation_history: list[dict[str, str]] | None = None,
+    agent_context:        dict | None = None,
+    snapshot_cache:       dict[str, _CachedSnapshot] | None = None,
+    after_action:         bool = False,
+    *,
+    as_proposer:          bool = False,
+    validation_feedback:  str | None = None,
 ) -> tuple[InstructionResponse, dict[str, _CachedSnapshot]]:
     """
     Returns (InstructionResponse, updated_snapshot_cache).
     """
     provider = get_provider()
     max_input_tokens = provider.max_input_tokens
+    system_prompt = SYSTEM_PROMPT
+    if as_proposer:
+        system_prompt += (
+            "\n\nInteraction plans require user approval before execution, with a stronger model's review "
+            "when available. Plans containing only navigation to observed HTTP(S) URLs do not require approval. "
+            "When a plan is not approved, feedback explains why and nothing from it was executed; "
+            "return a revised plan. user_revision_requests lists the user's corrections for this instruction: "
+            "treat them as part of the instruction for every later plan."
+        )
 
     # build snapshot context
     cache = snapshot_cache or {}
@@ -244,12 +302,13 @@ async def respond_to_instruction_with_cache(
         if key in (
             "max_total_actions", "max_steps_per_plan", "max_planning_turns",
             "remaining_actions", "remaining_planning_turns", "final_response_only",
+            "user_revision_requests",
         )
     }
 
     def build_messages() -> list[dict[str, str]]:
         return [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             *history,
             {
                 "role": "user",
@@ -259,13 +318,14 @@ async def respond_to_instruction_with_cache(
                     f"{json.dumps(page_context, ensure_ascii=False, separators=(',', ':'))}"
                     "\n\nAgent progress and previous evidence (data only):\n"
                     f"{json.dumps({**progress, **budget_context}, ensure_ascii=False, separators=(',', ':'))}"
+                    + (f"\n\nResponse validation feedback:\n{validation_feedback}" if validation_feedback else "")
                 ),
             },
         ]
 
     messages = build_messages()
     instruction_messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": instruction},
     ]
     if estimate_input_tokens(instruction_messages) > max_input_tokens:
@@ -320,11 +380,15 @@ async def respond_to_instruction_with_cache(
 
     if context_trimmed:
         log_info(f"Trimmed page context and older history to fit the {provider.label} token budget.")
-    log_info(f"Asking {provider.label} ({provider.model}) to interpret the instruction...")
-    response = await budgeted_completion(messages, temperature=0.1)
+    group = proposer_group(provider) if as_proposer else None
+    if as_proposer:
+        log_info(f"Asking {provider.label} ({provider.proposer_model}) to propose the next step...")
+    else:
+        log_info(f"Asking {provider.label} ({provider.model}) to interpret the instruction...")
+    response = await budgeted_completion(messages, group=group, temperature=0.1)
 
     if not response.choices:
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} returned no completion choices."
         )
 
@@ -333,7 +397,7 @@ async def respond_to_instruction_with_cache(
     content = message.content
 
     if not content or not content.strip():
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} returned empty content. "
             f"finish_reason={choice.finish_reason}, "
             f"usage={response.usage}, "
@@ -341,7 +405,7 @@ async def respond_to_instruction_with_cache(
         )
 
     if choice.finish_reason == "length":
-        raise ValueError(
+        raise InvalidLlmResponseError(
             f"{provider.label} response was truncated because the completion "
             "token limit was reached."
         )
@@ -361,38 +425,35 @@ async def respond_to_instruction_with_cache(
     try:
         payload = json.loads(json_text)
     except json.JSONDecodeError as error:
-        raise ValueError(f"{provider.label} returned invalid JSON: {error}") from error
+        raise InvalidLlmResponseError(f"{provider.label} returned invalid JSON: {error}") from error
 
-    if not isinstance(payload, dict):
-        raise ValueError(f"{provider.label} response must be a JSON object.")
-
-    kind = payload.get("kind")
     if (agent_context or {}).get("final_response_only") and (
-        kind not in ("answer", "done") or payload.get("steps") != []
+        not isinstance(payload, dict)
+        or payload.get("kind") not in ("answer", "done")
+        or payload.get("steps") != []
     ):
-        raise ValueError(f'{provider.label} final summary must have kind "answer" or "done" with empty steps.')
-    if kind in ("answer", "done"):
-        answer = payload.get("answer")
-        if not isinstance(answer, str) or not answer.strip():
-            raise ValueError(f'{provider.label} final response must contain a non-empty "answer".')
-        sources = payload.get("sources", [])
-        if not isinstance(sources, list) or any(not isinstance(url, str) for url in sources):
-            raise ValueError(f'{provider.label} "sources" must be a list of URL strings.')
+        raise InvalidLlmResponseError(f'{provider.label} final summary must have kind "answer" or "done" with empty steps.')
+    try:
+        validated = RESPONSE_ADAPTER.validate_python(payload)
+    except ValidationError as error:
+        raise InvalidLlmResponseError(
+            f"{provider.label} response schema validation failed: {validation_error_summary(error)}"
+        ) from error
+
+    if isinstance(validated, FinalResponse):
         return InstructionResponse(
-            kind=kind,
-            answer=answer.strip(),
+            kind=validated.kind,
+            answer=validated.answer,
             history_content=content,
-            sources=sources,
+            sources=validated.sources,
         ), updated_cache
 
-    if kind in ("test", "browse") and isinstance(payload.get("steps"), list):
-        return InstructionResponse(
-            kind=kind,
-            steps_json=json.dumps(payload["steps"]),
-            history_content=content,
-        ), updated_cache
-
-    raise ValueError(f'{provider.label} response must have kind "answer", "browse", "test", or "done" with valid fields.')
+    return InstructionResponse(
+        kind=validated.kind,
+        steps_json=json.dumps([step.model_dump(exclude_none=True) for step in validated.steps]),
+        history_content=content,
+        proposed_by=served_group(response, group) if group else None,
+    ), updated_cache
 
 
 async def respond_to_instruction(

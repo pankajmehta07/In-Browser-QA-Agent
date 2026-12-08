@@ -358,8 +358,9 @@ docker compose run --rm --no-deps python-services python cli/run.py run-natural-
 
 The Python CLI uses an LLM to work toward a natural-language question or QA goal.
 It sends page text, interactive elements, discovered link destinations, and
-action feedback to the model, executes a page-local action plan, then reads the
-page and replans. Navigation or opening a dialog ends the batch early so the
+action feedback to a weaker proposer model, presents its page-local action plan
+for review and approval, then reads the page and replans after execution.
+Navigation or opening a dialog ends the batch early so the
 model can inspect fresh evidence before continuing.
 The free tiers of three providers are supported, called through the
 [LiteLLM](https://docs.litellm.ai/) router:
@@ -401,6 +402,50 @@ docker compose exec python-services python cli/run.py run-natural-language \
 
 `--provider` defaults to `LLM_PROVIDER` (Compose default `groq`).
 
+#### Proposer, judge, and user approval
+
+The CLI uses separate model roles from the same provider:
+
+| Provider | Proposer setting (default) | Judge setting (default) |
+| --- | --- | --- |
+| Google AI Studio | `GEMINI_PROPOSER_MODEL` (`gemini-3.5-flash-lite`) | `GEMINI_JUDGE_MODEL` (`gemini-3.6-flash`) |
+| Groq | `GROQ_PROPOSER_MODEL` (`openai/gpt-oss-20b`) | `GROQ_JUDGE_MODEL` (`openai/gpt-oss-120b`) |
+| NVIDIA | `NVIDIA_PROPOSER_MODEL` (`mistralai/mistral-large-4-1t-a52b`) | `NVIDIA_JUDGE_MODEL` (no distinct model by default) |
+
+Set these optional variables in `.env`; Compose forwards them to Python.
+Unset proposer settings inherit the provider's fallback model, while unset judge
+settings inherit its primary model. The existing `_MODEL` and `_FALLBACK_MODEL`
+settings remain available for other LLM callers. Configure a genuinely stronger
+judge yourself when overriding models: the CLI detects identical model names,
+but cannot rank arbitrary models or recognize aliases.
+
+For each interaction plan, the stronger model checks semantic alignment with
+your instruction, observed page controls, and recent actions. The CLI then shows
+the proposed steps (including values and scopes) and the judge's verdict:
+
+- `y` or `yes`: explicitly approve and execute the displayed plan.
+- `n` or `no`: stop this instruction without executing the plan.
+- Type feedback: ask the proposer for a revised plan, which is reviewed and
+  presented for approval again.
+- When the judge rejects a plan, `r` or `revise` asks the proposer to address
+  its objections. You can also approve the rejected plan yourself; the judge's
+  verdict is advisory, not permission to execute.
+
+If no distinct stronger model is configured, or the judge is unavailable or
+returns an unusable verdict, the plan is explicitly marked **Not judged**.
+You must validate its meaning yourself before approving it. The judge never
+falls back to a weaker model or another provider.
+
+Only plans consisting entirely of navigation to observed or user-provided
+HTTP(S) URLs skip judging and approval. Named-control navigation, clicks,
+typing, assertions, waits, and mixed plans still require approval each time.
+Initial navigation to the requested target happens before planning; opening
+URLs can itself cause website side effects. This is not a browser sandbox.
+Final answers and summaries do not request approval. End-of-input never grants
+approval; use an interactive terminal for normal CLI runs.
+
+This flow applies to both CLI modes, not the dashboard/API execution endpoints.
+
 Both the REPL and single-instruction command use the same bounded agent loop.
 Each user instruction has a budget of 30 executed actions across all LLM plans,
 with at most eight actions per plan and 15 planning turns. Failed executed actions,
@@ -416,7 +461,7 @@ additional summary-only response with no further browser actions and reports the
 stopping reason. If no valid summary is returned, it explicitly warns that the
 task may be incomplete. Budgets reset for each user instruction in the REPL.
 
-The model plans actions for the current page, and the CLI executes them
+The proposer plans actions for the current page, and after approval the CLI executes them
 locally without another model request between steps. Navigation, opening a dialog,
 or an action failure ends the batch early; other observed page changes are
 reviewed after the batch. The CLI uses exact, approved, and accessibility-similarity selector
@@ -429,11 +474,12 @@ missing facts. After each completed plan, the model can continue with another
 plan or return an evidence-grounded final outcome; a completed batch alone is
 not treated as completion of the entire user goal.
 
-The chosen provider's model is always tried first. On a rate limit (429),
+The chosen provider's proposer model is tried first. On a rate limit (429),
 server error such as 503, timeout (90 seconds), or a prompt that exceeds a
 model's input cap, LiteLLM retries where useful and then falls back in order:
-the chosen provider's fallback model, then every other provider whose key is
-set (its model, then its fallback model). The CLI logs the routing order at the
+the proposer models of other providers whose keys are set. A fallback plan is
+judged by that fallback provider's stronger judge, never the originally selected
+provider's judge. The CLI logs the routing order at the
 first request and warns whenever a fallback answers. Failing models are cooled
 down for 30 seconds. Set `LLM_CROSS_PROVIDER_FALLBACK=false` to stay on the
 chosen provider. Prompt trimming uses the chosen provider's input cap: Groq
@@ -448,9 +494,10 @@ For example, asking `Who are the deputy HODs of the department on https://doece.
 lets the agent choose relevant staff or administration links instead of limiting
 its answer to the homepage. Answers depend on what the website actually exposes.
 
-Use `--dry-run` to inspect the next proposed action without executing it;
-later actions depend on fresh page evidence. Set the provider's model variable
-in `.env` to choose a different model. Natural-language mode currently supports `click`,
+Use `--dry-run` to inspect the next proposed plan and its judge review without
+executing it or asking for approval; later actions depend on fresh page evidence.
+Set the provider's proposer and judge variables in `.env` to choose different
+models. Natural-language mode currently supports `click`,
 `type`, `check_visible`, `check_contains`, `goto`, and `wait_for_change` actions.
 
 After each action the agent records an observation: a diff of the interactive

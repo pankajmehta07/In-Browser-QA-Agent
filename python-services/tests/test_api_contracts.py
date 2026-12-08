@@ -47,13 +47,19 @@ class ApiContracts(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_invalid_steps_never_launch_execution(self):
-        with patch("api.routers.instructions.run_test", new_callable=AsyncMock) as execute:
-            response = self.client.post("/instructions/run", json={
-                "instruction": '[{"action":"unsupported","target":"x"}]',
-                "url": "http://127.0.0.1:5173/", "use_natural_language": False,
-            })
-        self.assertEqual(response.status_code, 400)
-        execute.assert_not_awaited()
+        for instruction in [
+            '[{"action":"unsupported","target":"x"}]',
+            '[{"action":"click","target":"Send"},{"action":"type","target":"Name"}]',
+            '[{"action":"click","target":123}]',
+        ]:
+            with self.subTest(instruction=instruction), \
+                 patch("api.routers.instructions.run_test", new_callable=AsyncMock) as execute:
+                response = self.client.post("/instructions/run", json={
+                    "instruction": instruction,
+                    "url": "http://127.0.0.1:5173/", "use_natural_language": False,
+                })
+                self.assertEqual(response.status_code, 400)
+                execute.assert_not_awaited()
 
     def test_create_accepts_validated_plan_without_execution(self):
         plan = {"schema_version": 1, "setup": [], "steps": [{"action": "click", "target": "Login", "value": None}], "cleanup": []}
