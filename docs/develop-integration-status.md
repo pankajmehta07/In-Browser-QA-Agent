@@ -9,6 +9,36 @@ The reviewed action, lifecycle, demo, AI, planning, session, job, and
 dashboard work is being reconciled with the current CLI/provider/judge
 implementation in new focused draft PRs.
 
+## Published delivery checkpoint
+
+As of 2026-12-09, slices 1-8 are implemented and published as drafts. No PR
+has been merged by this integration work. Slices 9-24 below remain pending;
+the complete prototype has not been migrated or enabled in develop.
+
+| Slice | Draft PR | Base |
+| --- | --- | --- |
+| 1 | [#51](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/51) | develop |
+| 2 | [#52](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/52) | slice 1 |
+| 3 | [#53](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/53) | slice 2 |
+| 4 | [#54](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/54) | slice 3 |
+| 5 | [#55](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/55) | slice 4 |
+| 6 | [#56](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/56) | slice 5 |
+| 7 | [#57](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/57) | slice 6 |
+| 8 | [#58](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/58) | slice 7 |
+
+Current cumulative local verification at slice 8: 355 Python tests with real
+Chromium and isolated PostgreSQL 18, 12 FastAPI dashboard/gateway checks, 11
+existing dashboard save/delete checks, 7 API contract checks, 6 Express/server
+checks, and 25 demo browser checks passed. Both production builds and Compose
+configuration validation passed. Desktop/mobile captures were inspected.
+Provider calls and dashboard API responses in UI tests were mocked. These
+results do not establish deployed-worker acceptance or unfamiliar-site accuracy.
+CI now installs Chromium before browser tests and checks stacked PR bases.
+
+The older [feature parity log](feature-parity-progress.md) is historical; its
+feature-branch numbers, baseline, and test counts are not this stack's status.
+Use this file and each new PR's verification section for the current delivery.
+
 ## Merge order
 
 1. Browser actions (`integration/01-browser-actions`), restoring #40.

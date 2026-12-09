@@ -1,5 +1,10 @@
 # Feature-parity implementation progress
 
+> Historical feature-branch log, retained for provenance. For the current
+> develop-based draft PR stack, verification and pending slices, see
+> [develop integration status](develop-integration-status.md). The PR numbers
+> and counts below refer to the earlier feature stack, not the current delivery.
+
 Source reference: the original working tree in `In_Browser_QA_Agent`, including
 its uncommitted prototype features. Destination: Fuse's `python-services/` and
 shared dashboard, based on develop `40a0da5`. Original source files and databases
