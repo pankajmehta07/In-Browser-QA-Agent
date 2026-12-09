@@ -34,6 +34,17 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
 @unittest.skipUnless(os.getenv("RUN_PLAN_BROWSER_TESTS") == "1", "Opt-in local Chromium fixture")
 class PlanBrowserTests(unittest.IsolatedAsyncioTestCase):
+    async def test_opt_in_artifacts_capture_real_trace_and_success_viewport(self):
+        import tempfile
+        from types import SimpleNamespace
+        from core.saved_plan import _execute_iteration
+        from core.run_artifacts import read_artifact
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'ENABLE_RUN_ARTIFACTS': 'true', 'RUN_ARTIFACT_ROOT': directory}):
+            plan = TestPlan.model_validate({'schema_version': 2, 'steps': [{'action': 'check_visible', 'target': 'Plan fixture'}]})
+            report = await _execute_iteration(plan, SimpleNamespace(expected_origin=_origin(self.url), target_url=self.url, headless=True, slow_mo=0))
+            self.assertEqual(report['status'], 'passed')
+            self.assertTrue(read_artifact(report['artifacts']['trace'], directory).startswith(b'PK'))
+            self.assertTrue(read_artifact(report['artifacts']['final'], directory).startswith(b'\x89PNG'))
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)

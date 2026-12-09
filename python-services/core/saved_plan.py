@@ -202,7 +202,15 @@ async def _execute_iteration(plan, options, *, authenticated_state=None):
     started = time.perf_counter()
     private_options = {"storage_state": authenticated_state, "allowed_origin": canonical_origin(url)} if authenticated_state is not None else {}
     session = await launch_browser(headless=options.headless, slow_mo=options.slow_mo, **private_options)
+    artifacts, trace = {}, None
     try:
+        if os.getenv('ENABLE_RUN_ARTIFACTS', 'false').lower() == 'true':
+            from core.run_artifacts import allocate
+            try:
+                trace = allocate(os.getenv('RUN_ARTIFACT_ROOT', ''), '.zip')
+                await session.page.context.tracing.start(screenshots=True, snapshots=True, sources=False)
+            except Exception:
+                artifacts['captureStatus'] = 'trace_unavailable'
         if await navigate_to(session.page, url, **({"private": True} if authenticated_state is not None else {})) and _origin(session.page.url) == origin:
             result = await execute_plan(session.page, plan, expected_origin=origin)
         else:
@@ -211,9 +219,25 @@ async def _execute_iteration(plan, options, *, authenticated_state=None):
         if (result["status"] == "failed" and "screenshotCapture" not in result
                 and os.getenv("ENABLE_RUN_SCREENSHOT_CAPTURE", "false").lower() == "true"):
             result.update(await _failure_capture(session.page, origin, "after_execution_before_close"))
+        if os.getenv('ENABLE_RUN_ARTIFACTS', 'false').lower() == 'true' and _origin(session.page.url) == origin:
+            from core.run_artifacts import allocate, publish
+            try:
+                image = allocate(os.getenv('RUN_ARTIFACT_ROOT', ''), '.png')
+                await session.page.screenshot(path=str(image), type='png', full_page=False, timeout=5000)
+                artifacts['final'] = publish(image, os.getenv('RUN_ARTIFACT_ROOT', ''), 'final')
+            except Exception:
+                artifacts['captureStatus'] = 'image_unavailable'
     finally:
+        if trace:
+            from core.run_artifacts import publish
+            try:
+                await session.page.context.tracing.stop(path=str(trace))
+                artifacts['trace'] = publish(trace, os.getenv('RUN_ARTIFACT_ROOT', ''), 'trace')
+            except Exception:
+                artifacts['captureStatus'] = 'trace_unavailable'
         await close_browser(session)
     result = deepcopy(result)
+    if artifacts: result['artifacts'] = artifacts
     result.update(target_url=url, startedAt=started_at, finishedAt=datetime.now(timezone.utc).isoformat(),
                   duration_ms=int((time.perf_counter() - started) * 1000))
     return result

@@ -4,6 +4,7 @@ import SiteAnalysisPanel from "./SiteAnalysisPanel.jsx";
 import PageAgentPanel from './PageAgentPanel.jsx';
 import VoiceInput from './VoiceInput.jsx';
 import SchedulePanel from './SchedulePanel.jsx';
+import ArtifactPanel from './ArtifactPanel.jsx';
 import { apiRequest, jsonRequest, API_BASE_URL } from "./api.js";
 import { dataRequest, definitionBody, deleteSelection, executionRequest, submitJob, terminalJob } from "./fastapi-client.js";
 import "./fastapi-workspace.css";
@@ -245,6 +246,7 @@ function RunEvidence({ row }) {
     {result.cleanupStatus && <p>Cleanup: {result.cleanupStatus} {result.cleanupError}</p>}
     <ol className="fast-steps">{result.steps?.map((step, index) => <li key={index}><strong>{step.phase || "test"} · {step.name}</strong><span>{step.status}</span>{step.error && <p>{step.error}</p>}</li>)}</ol>
     <a className="secondary-button" href={`${API_BASE_URL}/compat/runs/${row.id}/screenshot`} target="_blank" rel="noreferrer">Failure screenshot</a>
+    <ArtifactPanel row={row} />
     <details><summary>Recorded result</summary><pre>{format(result)}</pre></details>
   </article>;
 }

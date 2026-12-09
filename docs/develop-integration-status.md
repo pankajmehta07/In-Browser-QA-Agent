@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-18 have implementations with the
+As of 2026-12-10, slices 1-19 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 19-24 below remain pending;
+Slices 20-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -68,8 +68,13 @@ timeouts; the serial run passed without relaxed timeouts or added retries.
 All three CI jobs for slice 17 passed. Production unattended acceptance is not
 claimed.
 
-Remaining slices are protected traces/visual comparison (19), reviewed imports
-(20), hosted identity and tenant isolation (21), dashboard refresh (22), controlled
+Slice 19 adds opt-in private native-run traces/final viewport captures and
+digest-checked, run-ID-only downloads. On-demand comparisons require the same
+test revision, target and viewport; pixel differences do not establish bugs or
+promote a baseline. Four focused artifact/API checks, ten native browser checks
+and the dashboard artifact flow/build passed. See [private evidence](protected-artifacts.md).
+
+Remaining slices are reviewed imports (20), hosted identity and tenant isolation (21), dashboard refresh (22), controlled
 held-out evaluation (23), and deployment/cutover acceptance (24). They are not
 implemented or approved by the tests above. Hosted configuration, human-labelled
 held-out outcomes and deployment evidence are still required for their release
