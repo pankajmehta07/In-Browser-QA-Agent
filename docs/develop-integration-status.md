@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-19 have implementations with the
+As of 2026-12-10, slices 1-20 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 20-24 below remain pending;
+Slices 21-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -74,7 +74,14 @@ test revision, target and viewport; pixel differences do not establish bugs or
 promote a baseline. Four focused artifact/API checks, ten native browser checks
 and the dashboard artifact flow/build passed. See [private evidence](protected-artifacts.md).
 
-Remaining slices are reviewed imports (20), hosted identity and tenant isolation (21), dashboard refresh (22), controlled
+Slice 20 adds expiring digest-bound definition previews, selected atomic/idempotent
+imports, conservative legacy mapping and bounded text-only workbooks. Source
+UUIDs/history are preserved without overwriting native records; source history
+is archived separately and native revisions start at 1. Six focused parser/API/
+PostgreSQL checks and the selected-import dashboard flow passed. No actual source
+data was imported. See [reviewed imports](reviewed-imports.md).
+
+Remaining slices are hosted identity and tenant isolation (21), dashboard refresh (22), controlled
 held-out evaluation (23), and deployment/cutover acceptance (24). They are not
 implemented or approved by the tests above. Hosted configuration, human-labelled
 held-out outcomes and deployment evidence are still required for their release
