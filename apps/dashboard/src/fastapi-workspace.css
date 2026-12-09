@@ -8,7 +8,7 @@
 .fast-fields textarea { min-height: 110px; resize: vertical; }
 .fast-fields .fast-json { font: 13px/1.6 monospace; min-height: 220px; white-space: pre; }
 .fast-fields .fast-checkbox { display: flex; align-items: center; gap: 10px; }
-.fast-fields .fast-checkbox input { width: 18px; height: 18px; }
+.fast-fields .fast-checkbox input { width: 18px; height: 18px; flex-shrink: 0; }
 .fast-phase-heading { display: flex; justify-content: space-between; align-items: center; }
 .fast-plan-step { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 8px; margin-block: 10px; }
 .fast-plan-step select, .fast-plan-step input { font-size: 13px; padding-inline: 8px; }
@@ -37,7 +37,7 @@
 .fast-steps { padding-left: 22px; }
 .fast-steps li { border-bottom: 1px solid var(--line); padding-block: 10px; overflow-wrap: anywhere; }
 .fast-steps span { display: block; color: var(--muted); }
-.fast-consent { width: min(560px, calc(100% - 32px)); max-height: calc(100dvh - 40px); border: 1px solid var(--line); border-radius: 8px; padding: 24px; color: var(--ink); }
+.fast-consent { width: min(560px, calc(100% - 32px)); max-height: calc(100dvh - 40px); border: 1px solid var(--line); border-radius: 8px; padding: 24px; color: var(--ink); overflow-wrap: anywhere; }
 .fast-consent::backdrop { background: rgb(18 43 31 / 46%); }
 .fast-consent h2 { font-size: 20px; }
 .fast-consent .header-actions { margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; }

@@ -25,7 +25,16 @@ class Worker:
     def __init__(self, store):
         self.store = store
 
+    async def _schedule_guard(self, row):
+        if row['payload'].get('schedule'):
+            from core.schedules import enabled
+            from stores.schedule_store import ScheduleStore
+            target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
+            if not enabled() or not await ScheduleStore(self.store.settings).guard(row, target):
+                raise JobAbort('scheduled_consent_expired_or_changed')
+
     async def _save_checkpoint(self, row, checkpoint):
+        await self._schedule_guard(row)
         control = await self.store.pulse(row["id"], row["owner_token"])
         if control is None:
             raise JobAbort("lease_lost")
@@ -47,6 +56,7 @@ class Worker:
                 return
 
     async def _execute(self, row):
+        await self._schedule_guard(row)
         payload = row["payload"]
         target = os.getenv("TARGET_APP_URL", "http://127.0.0.1:5173/")
         if payload.get("version") != 1 or payload["target"] != target:
@@ -104,7 +114,8 @@ class Worker:
                 await self._save_checkpoint(row, checkpoint)
 
             token = execution_checkpoint.set(step_progress)
-            provenance = execution_job.set({"id": str(row["id"]), "unit": index + 1})
+            provenance = execution_job.set({"id": str(row["id"]), "unit": index + 1,
+                **({'schedule': payload['schedule']} if payload.get('schedule') else {})})
             try:
                 result = await execute_prepared_plan(definition, target)
                 if not result.get("saved_run_id") or result.get("status") not in {"passed", "failed", "flaky"}:
@@ -127,6 +138,10 @@ class Worker:
 
     async def run_once(self):
         await self.store.recover()
+        from core.schedules import enabled
+        if enabled():
+            from stores.schedule_store import ScheduleStore
+            await ScheduleStore(self.store.settings).tick(os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/'))
         row = await self.store.claim()
         if row is None:
             return False

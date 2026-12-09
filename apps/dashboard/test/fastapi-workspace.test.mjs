@@ -41,6 +41,14 @@ async function workspace(t, overrides = {}) {
     const json = (data, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
     if (method !== "GET") state.writes.push({ path, method, body: request.postDataJSON(), key: request.headers()["idempotency-key"] });
     if (path === "/compat/health") return json({ ok: true });
+    if (path === '/schedules/configuration') return json({ enabled: !!state.scheduling, target: 'https://staging.example/' });
+    if (path === '/schedules' && method === 'GET') return json(state.schedules || []);
+    if (path === '/schedules' && method === 'POST') {
+      state.schedules = [{ id: jobId, enabled: true, reason: 'authorized', run_count: 0, max_runs: 3,
+        next_at: '2026-12-10T00:01:00Z', expires_at: '2026-12-11T00:00:00Z' }];
+      return json(state.schedules[0], 201);
+    }
+    if (path === `/schedules/${jobId}/cancel`) { state.schedules[0].enabled = false; return json(state.schedules[0]); }
     if (path === "/compat/metrics") return json({ totalRuns: 58, passRate: 90, healedRuns: 2, savedTests: state.tests.length });
     if (path === "/compat/runs") return json([]);
     if (path === "/jobs" && method === "GET") return json(state.job ? [state.job] : []);
@@ -74,6 +82,35 @@ async function workspace(t, overrides = {}) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 10000 });
   return { page, state };
 }
+
+test('scheduled suites pin selected revisions, require repeated consent and reload without another write', async t => {
+  const { page, state } = await workspace(t, { scheduling: true });
+  await page.getByRole('button', { name: 'Test Library', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Select Projects smoke', exact: true }).check();
+  await page.getByRole('button', { name: 'Schedule selected', exact: true }).click();
+  await capture(page, 'scheduled-suite-desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, 'scheduled-suite-mobile');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  assert.equal(state.writes.length, 0);
+  await page.getByLabel('I authorize repeated execution within these limits').check();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const write = state.writes[0];
+  assert.deepEqual(write.body.tests, [{ test_id: id, revision: 3 }]);
+  assert.equal(write.body.confirmRepeatedExecution, true); assert.ok(write.key);
+  assert.equal(write.body.intervalMinutes, 60); assert.equal(write.body.maxRuns, 3);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.reload(); await page.getByRole('button', { name: 'Test Library', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel schedule', exact: true })).toBeVisible();
+  assert.equal(state.writes.length, 1);
+  await page.getByRole('button', { name: 'Cancel schedule', exact: true }).click();
+  assert.equal(state.writes.length, 1);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cancel schedule', exact: true })).toHaveCount(0);
+  assert.equal(state.writes[1].path, `/schedules/${jobId}/cancel`);
+});
 
 test("FastAPI mode loads all-time metrics and edits pinned definitions without losing provenance", async t => {
   const { page, state } = await workspace(t);
