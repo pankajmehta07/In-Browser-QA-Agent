@@ -1,0 +1,41 @@
+.fast-workspace { letter-spacing: 0; }
+.fast-workspace h2 { font-size: 20px; }
+.fast-workspace h3 { font-size: 16px; margin-block: 16px 10px; }
+.fast-workspace button { min-height: 44px; }
+.fast-fields { border: 0; padding: 20px; margin: 0; display: grid; gap: 16px; min-width: 0; }
+.fast-fields label { display: grid; gap: 6px; font-weight: 600; min-width: 0; }
+.fast-fields textarea { min-height: 110px; resize: vertical; }
+.fast-fields .fast-json { font: 13px/1.6 monospace; min-height: 220px; white-space: pre; }
+.fast-fields .fast-checkbox { display: flex; align-items: center; gap: 10px; }
+.fast-fields .fast-checkbox input { width: 18px; height: 18px; }
+.fast-phase-heading { display: flex; justify-content: space-between; align-items: center; }
+.fast-plan-step { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 8px; margin-block: 10px; }
+.fast-plan-step select, .fast-plan-step input { font-size: 13px; padding-inline: 8px; }
+.fast-fields input, .fast-fields textarea, .fast-fields select { width: 100%; min-width: 0; }
+.fast-fields input:not([type=checkbox]), .fast-fields textarea, .fast-fields select { min-height: 44px; border: 1px solid #c4d8cc; border-radius: 6px; padding: 10px 12px; background: #fff; color: #192e29; font: inherit; }
+.fast-fields textarea { line-height: 1.5; }
+.fast-fields input:disabled, .fast-fields select:disabled, .fast-fields textarea:disabled { background: #f2f6f3; color: #607269; }
+.fast-workspace .sidebar-footer .environment-status { color: #c4d7ce; }
+.fast-evidence { padding: 20px; min-width: 0; }
+.fast-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; font-size: 12px; }
+.fast-workspace .header-actions { flex-wrap: wrap; }
+.fast-notice { background: #e1f5e9; border-left: 3px solid #147d52; padding: 12px; color: #192e29; }
+.fast-workspace .error-banner { overflow-wrap: anywhere; }
+.fast-library { overflow-x: auto; background: white; border-block: 1px solid var(--line); }
+.fast-library table { border-collapse: collapse; width: 100%; min-width: 680px; }
+.fast-library th, .fast-library td { padding: 14px; text-align: left; border-bottom: 1px solid var(--line); }
+.fast-library td { overflow-wrap: anywhere; max-width: 340px; }
+.fast-library input[type=checkbox] { width: 18px; height: 18px; }
+.fast-operation { display: flex; width: 100%; justify-content: space-between; gap: 12px; margin-block: 8px; text-align: left; flex-wrap: wrap; }
+.fast-operation span { overflow-wrap: anywhere; min-width: 0; }
+.fast-job { border-block: 1px solid var(--line); margin-block: 16px; padding-block: 12px; overflow-wrap: anywhere; }
+.fast-steps { padding-left: 22px; }
+.fast-steps li { border-bottom: 1px solid var(--line); padding-block: 10px; overflow-wrap: anywhere; }
+.fast-steps span { display: block; color: var(--muted); }
+.fast-consent { width: min(560px, calc(100% - 32px)); max-height: calc(100dvh - 40px); border: 1px solid var(--line); border-radius: 8px; padding: 24px; color: var(--ink); }
+.fast-consent::backdrop { background: rgb(18 43 31 / 46%); }
+.fast-consent h2 { font-size: 20px; }
+.fast-consent .header-actions { margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; }
+@media(max-width: 780px) { .fast-workspace .library-toolbar { align-items: stretch; } .fast-workspace .search-box { width: 100%; } }
+@media(max-width: 480px) { .fast-plan-step { grid-template-columns: minmax(0, 1fr) 44px; } .fast-plan-step select, .fast-plan-step input { grid-column: 1; } .fast-plan-step button { grid-column: 2; grid-row: 1 / 4; align-self: center; } }
+@media(max-width: 480px) { .fast-workspace .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fast-workspace .stat-card { min-height: 100px; padding: 14px; } .fast-workspace .stat-card strong { font-size: 24px; } }

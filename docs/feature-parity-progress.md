@@ -17,11 +17,13 @@ were not replaced. This document reports implementation, not remote PR status.
 | 6 | `feature/workflow-planning` | All-or-nothing explicit-command rules, shared-LLM version-two workflow fallback, parser provenance, compact control contracts/options and current-state grounding with focused clarification. No execution or dashboard cutover. |
 | 7 | `feature/secure-target-sessions` | Encrypted origin-scoped target sessions/credential references, explicit operator capture, protected status/revocation, authenticated preview/execution and strict request boundaries. Migration 0006; no hosted/team auth or dashboard cutover. |
 | 8 | `feature/durable-background-jobs` | Durable run/suite/workflow-preview queue, idempotent admission, pinned snapshots, progress/run links, cancellation, fenced leases and explicit non-replay recovery. Migration 0007; separate Linux worker, no dashboard cutover. |
+| 9 | `feature/dashboard-fastapi-core` | Opt-in FastAPI Test Runner/Library/History, lifecycle/configuration editing, pinned job execution/progress, revision conflicts, duplication/bulk deletion, all-time metrics and private loopback gateway. Express remains the default. |
 
 PR publication/merge is separate from implementation. Branch 2 is stacked on
 branch 1; branch 3 is stacked on branch 2; branch 4 is stacked on branch 3;
 branch 5 is stacked on branch 4; branch 6 is stacked on branch 5;
-branch 7 is stacked on branch 6; branch 8 is stacked on branch 7.
+branch 7 is stacked on branch 6; branch 8 is stacked on branch 7;
+branch 9 is stacked on branch 8.
 Review each against its immediate dependency and merge in order, retargeting
 to `develop` only after dependencies
 land and the resulting diff is reviewed. Do not force-push or overwrite develop.
@@ -78,9 +80,19 @@ worker requirement, and remaining deployed-worker/process-kill acceptance checks
 
 ## Remaining implementation, in agreed order
 
+PR 9 verification passed 341 Python tests with isolated PostgreSQL 18 and Chromium,
+30 dashboard/gateway browser tests in a serial run, three Node parser tests, and
+25 target-app browser tests. Both frontend builds and Compose configuration
+validation passed. Desktop/mobile screenshots were inspected. A combined browser
+test run concurrent with a production build hit two cold-start page-load timeouts;
+the complete serial rerun passed without changing the existing test timeouts.
+The disposable PostgreSQL container was stopped/removed after verification.
+Provider and dashboard API responses were mocked for UI tests; no live provider,
+application migration or deployed Linux worker acceptance was performed. See
+[FastAPI dashboard](dashboard-fastapi-core.md) for private gateway setup and limits.
+
 | Order | Work |
 | --- | --- |
-| 9 | Core dashboard wiring to FastAPI, including library operations and metrics. |
 | 10 | Persisted bounded multi-page passive site analysis. |
 | 11 | Explicitly authorized active/security probes and evidence. |
 | 12 | Site Analysis UI, rechecks, conclusions and workbook export. |
@@ -96,7 +108,8 @@ worker requirement, and remaining deployed-worker/process-kill acceptance checks
 
 ## Current runtime boundary
 
-The shared dashboard still uses Express. Saved-plan endpoints now apply target
+The shared dashboard uses Express by default, with an opt-in FastAPI core workspace
+described in [FastAPI dashboard](dashboard-fastapi-core.md). Saved-plan endpoints now apply target
 paths, variables, and repeats. PR 7 adds opt-in encrypted saved-session execution
 and operator access controls; it remains disabled by default. Version-two plans can be saved and explicitly run through the
 existing opt-in saved-plan endpoints; instruction preview now produces review-only

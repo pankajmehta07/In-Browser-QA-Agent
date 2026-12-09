@@ -36,7 +36,9 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     const message = typeof body?.errorMessage === "string" && body.errorMessage.trim()
       ? body.errorMessage
-      : `Request failed with status ${response.status}.`;
+      : typeof body?.detail === "string" && body.detail.trim()
+        ? body.detail
+        : `Request failed with status ${response.status}.`;
     throw new ApiRequestError(message, { status: response.status, body });
   }
 

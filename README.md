@@ -789,6 +789,10 @@ chore(repo): ignore generated server data
 
 ## Pull Request Checklist
 
+The opt-in Python-backed Test Runner, Library and History setup is documented in
+[FastAPI core workspace](docs/dashboard-fastapi-core.md). The default workspace
+continues to use Express until the later runtime acceptance/cutover PR.
+
 Before opening a PR:
 
 ```text
