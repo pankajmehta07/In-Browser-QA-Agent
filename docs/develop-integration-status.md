@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-13 are implemented with the
+As of 2026-12-09, slices 1-14 are implemented with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 14-24 below remain pending;
+Slices 15-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -30,6 +30,7 @@ the complete prototype has not been migrated or enabled in develop.
 | 10 | [#60](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/60) | slice 9 |
 | 11 | [#61](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/61) | slice 10 |
 | 12 | [#62](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/62) | slice 11 |
+| 13 | [#63](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/63) | slice 12 |
 
 Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
 records, initial/restoration/interaction action journals, zero-model legacy
@@ -37,17 +38,32 @@ discovery, budgeted LLM drafts and optional advisory critique. Model stage and
 malformed-decision checkpoints survive provider pauses; uncertain browser actions
 require acknowledgment and are not replayed. Session/Explorer-half and daily AI
 reservations share one atomic transaction. The new operator API is opt-in.
-Draft trials, publication and conversation UI remain slice 14 work; this is not
-automatic functional testing or an unfamiliar-site accuracy claim. See
+The dependent slice 14 connects draft trials, publication and conversation UI;
+this is not unrestricted functional testing or an unfamiliar-site accuracy claim. See
 [Page Agent sessions](page-agent-sessions.md) for migration and permission limits.
 
-Slice 12 CI passed all three jobs. Slice 13's first full local run after migration
-fixture updates passed 438 tests; focused branch/restoration, deadline, action
+Slices 12 and 13 CI passed all three jobs. Slice 13's final full local run passed
+441 tests; focused branch/restoration, deadline, action
 budget, correction/provider pause, real-worker/Chromium/PostgreSQL and atomic
 session-budget checks also passed. A final cumulative run includes those added
 regressions. All 17 existing FastAPI dashboard/gateway tests and the default
 dashboard production build passed; Compose validation passed. No live provider
 request, production migration or external website probe was used.
+
+Slice 14 adds revision-checked draft editing, separately confirmed unsaved
+anonymous trials, experimental results and restricted lossless native-plan
+publication. Trial admission and publication are atomic and idempotent; editing
+a draft cannot change a pinned trial or existing library definition. Ambiguous
+targets, unsupported bindings, target writes and unconfirmed publication outcomes
+remain blocked. See [workspace setup and boundaries](page-agent-workspace.md).
+All 23 FastAPI dashboard/gateway browser checks pass, including mobile fit,
+modal focus, reload without resubmission and retained conflict edits. Desktop
+and mobile captures were inspected. The first cumulative backend run passed
+445 tests; the final cumulative run passed 446, including the draft-action API
+regression and intentionally failing experimental hypothesis. Both dashboard
+build modes passed. One concurrent-load dashboard rerun timed out on initial
+navigation; the serial rerun passed all 23 checks without retries or relaxed
+timeouts. Evidence/option omissions are exposed without leaking private payloads.
 
 Current cumulative local verification at slice 11: 413 Python tests with real
 Chromium and isolated PostgreSQL 18, 17 FastAPI dashboard/gateway checks, 11

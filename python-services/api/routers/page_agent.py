@@ -3,11 +3,11 @@
 import os
 from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import Field
 
 from api.routers.jobs import JobRoute, Confirmation
 from core.agent_browser import DiscoveryPolicy
-from core.agent_contracts import public_url
+from core.agent_contracts import Draft, public_url
 from core.agent_sessions import CreateSession, initial_session, public_session
 from core.jobs import JobSettings, JobConflict
 from stores.agent_store import AgentStore
@@ -84,3 +84,43 @@ async def resume(identity: UUID, body: ContinueRequest):
     store = configured_store()
     await store.recover()
     return public_session(required(await store.resume(identity, acknowledge=body.acknowledgeUncertain)))
+
+
+class DraftEdit(Confirmation):
+    expectedRevision: int = Field(ge=1)
+    draft: Draft
+
+
+class DraftAction(Confirmation):
+    expectedRevision: int = Field(ge=1)
+
+
+@router.put('/{identity}/cases/{case_id}')
+async def edit_case(identity: UUID, case_id: str, body: DraftEdit):
+    row = await configured_store().edit_case(identity, case_id, body.expectedRevision, body.draft.model_dump())
+    return public_session(row)
+
+
+@router.post('/{identity}/cases/{case_id}/trial', status_code=202)
+async def trial(identity: UUID, case_id: str, body: DraftAction,
+                idempotency_key: str = Header(alias='Idempotency-Key', pattern=r'^[A-Za-z0-9_.:-]{1,128}$')):
+    store = configured_store()
+    target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
+    DiscoveryPolicy.from_env(target)
+    row = await store.trial(identity, case_id, body.expectedRevision, idempotency_key, target)
+    return public_session(row)
+
+
+@router.get('/{identity}/trials')
+async def trials(identity: UUID):
+    store = configured_store()
+    required(await store.get(identity))
+    return [public_session(row, detail=False) for row in await store.trials(identity)]
+
+
+@router.post('/{identity}/cases/{case_id}/publish')
+async def publish(identity: UUID, case_id: str, body: DraftAction):
+    store = configured_store()
+    target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
+    DiscoveryPolicy.from_env(target)
+    return await store.publish(identity, case_id, body.expectedRevision, target)

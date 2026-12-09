@@ -172,7 +172,8 @@ class BrowserObserver:
             if origin(frame.url) != origin(self.target):
                 continue
             inventory = await frame.evaluate(INVENTORY)
-            counts.append({"frame": index, **inventory["counts"]})
+            counts.append({"frame": index, **inventory["counts"],
+                           'omittedOptions': sum(control.get('omittedOptions', 0) for control in inventory['controls'])})
             for raw in inventory["controls"]:
                 raw["observationVersion"] = 3
                 raw.update(frameUrl=public_url(frame.url), frameRoute=digest(frame.url), frameName=frame.name, mainFrame=index == 0)
@@ -201,7 +202,7 @@ class BrowserObserver:
         return {"id": state_id, "structuralKey": structural_key, "observationVersion": 3,
                 "url": public_url(self.page.url), "navigationUrl": self.page.url,
                 "title": redacted(await self.page.title()), "controls": controls,
-                "truncated": any(c["omittedByCap"] for c in counts), "observationMetadata": {"frames": counts}}
+                "truncated": any(c["omittedByCap"] or c['omittedOptions'] for c in counts), "observationMetadata": {"frames": counts}}
 
     async def observe(self):
         deadline = time.monotonic() + 2

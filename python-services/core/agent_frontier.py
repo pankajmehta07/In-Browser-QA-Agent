@@ -73,7 +73,7 @@ def frontier(graph, current_id, target, max_depth):
                 if not untried: continue
             elif attempted(graph, {**base, "action": "click", "value": ""}): continue
             offers.append({key: value for key, value in control.items() if key in {
-                "id", "name", "role", "tag", "type", "disabled", "readonly", "required", "constraints", "dialog", "popup", "inForm", "submit"}})
+                "id", "name", "role", "tag", "type", "disabled", "readonly", "required", "constraints", "dialog", "popup", "inForm", "submit", "omittedOptions"}})
             offers[-1]["options"] = [{"label": o["label"], "value": o.get("ref", ""), "disabled": o.get("disabled", False)} for o in control.get("options", [])]
             offers[-1]['actions'] = grounded_actions(control)
             if control.get("tag") == "select": offers[-1]["untriedOptions"] = untried

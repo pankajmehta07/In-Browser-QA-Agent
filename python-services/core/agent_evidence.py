@@ -20,7 +20,7 @@ def remember(graph, observation, path):
 
 
 def compact_control(control):
-    fields = ("id", "name", "role", "tag", "type", "disabled", "readonly", "required", "constraints", "dialog", "popup", "inForm", "submit", "navigation", "unnamed", "candidateOnly")
+    fields = ("id", "name", "role", "tag", "type", "disabled", "readonly", "required", "constraints", "dialog", "popup", "inForm", "submit", "navigation", "unnamed", "candidateOnly", "omittedOptions")
     result = {key: control[key] for key in fields if key in control}
     result["actions"] = grounded_actions(control)
     result["options"] = [{"label": item["label"], "value": item.get("ref", ""), "disabled": item.get("disabled", False)}

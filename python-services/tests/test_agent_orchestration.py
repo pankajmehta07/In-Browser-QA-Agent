@@ -126,6 +126,8 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(store.row['data']['correctionPending'])
         self.assertIsNotNone(store.row['data']['explorerPayload'])
         self.assertTrue(any(event['code'] == 'malformed_decision_checkpointed' for event in store.row['data']['events']))
+        self.assertTrue(store.row['data']['evidenceDiagnostics'])
+        self.assertNotIn('selector', str(store.row['data']['evidenceDiagnostics']))
         service.generate = AsyncMock(side_effect=AiResponseError())
         await Orchestrator(store, job, browser_factory=Browser, service=service).run()
         self.assertEqual(store.row['data']['reason'], 'malformed_decision_limit')
