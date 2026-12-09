@@ -12,6 +12,8 @@ The expanded demo's workflows, seed data, local-only login and verification
 commands are documented in [Target Demo Workflows](docs/target-demo-workflows.md).
 Python AI settings, accounting, cache and opt-in diagnostics are documented in
 [Shared AI Service](docs/shared-ai-service.md); they do not switch dashboard routing.
+Review-only rules-first parsing and version-two LLM drafts are documented in
+[Workflow Preview](docs/dashboard-instruction-preview.md).
 
 ## Project Members
 

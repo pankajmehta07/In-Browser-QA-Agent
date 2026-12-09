@@ -160,22 +160,22 @@ class PlanBrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(save.await_count, 2)
 
     async def test_instruction_preview_observes_real_controls_without_executing_draft(self):
-        import json
         from api.instruction_preview import preview_instruction
-        from parser.natural_language import InstructionResponse
+        from core.ai_service import AiResult
+        from types import SimpleNamespace
         steps = [{"action": "type", "target": "Name", "value": "Must not be entered"},
                  {"action": "click", "target": "Save"}]
         with patch.dict(os.environ, {"TARGET_APP_URL": self.url}), \
              patch("core.browser.launch_browser", new_callable=AsyncMock, return_value=self.session), \
              patch("core.browser.close_browser", new_callable=AsyncMock) as close, \
-             patch("parser.natural_language.respond_to_instruction", new_callable=AsyncMock,
-                   return_value=InstructionResponse(kind="test", steps_json=json.dumps(steps))) as ai:
+             patch("parser.workflow.get_ai_service", return_value=SimpleNamespace(generate=AsyncMock(
+                   return_value=AiResult(value={"plan": {"schema_version": 2, "steps": steps}, "questions": []}, metadata={})))) as service:
             result = await preview_instruction("Enter a name and save")
         self.assertEqual(result["status"], "draft")
         self.assertEqual(await self.session.page.get_by_label("Name").input_value(), "")
         self.assertEqual(await self.session.page.locator("#record").text_content(), "Empty")
         self.assertIsNone(await self.session.page.evaluate("localStorage.getItem('suite-marker')"))
-        self.assertIn("Save", [node.name for node in ai.await_args.kwargs["snapshot"].nodes])
+        self.assertIn("Save", [node["name"] for node in service.return_value.generate.await_args.args[1]["page"]["controls"]])
         close.assert_awaited_once_with(self.session)
 
     async def test_failed_saved_plan_captures_readable_viewport_evidence(self):

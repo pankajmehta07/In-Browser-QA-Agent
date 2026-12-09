@@ -72,7 +72,9 @@ Apply migration `0004_control_plan_version.sql` explicitly through the existing
 migration command. It accepts versions 1/2 in the plan column without changing
 revision history; `/compat/health` requires migration 4. Saved-plan execution
 remains opt-in and requires the existing revision pin and explicit consent.
-The instruction-preview endpoint continues to produce version-one drafts.
+PR 6 upgrades instruction preview to review-only version-two drafts. The native
+instruction helper retains its version-one contract; see
+[workflow preview](dashboard-instruction-preview.md).
 
 Requested navigation is checked against the configured origin before opening;
 the resulting URL is checked afterward and between steps. This is not a network

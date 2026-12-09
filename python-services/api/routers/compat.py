@@ -26,6 +26,7 @@ from core.saved_plan import (
     ExecutionPreflightError, PlanExecutionInterrupted,
 )
 from parser.test_plan import TestPlan
+from parser.workflow import rule_plan
 from parser.test_configuration import TestConfiguration
 from stores.db import get_pool
 from stores.approval_store import save_approval, list_approvals, delete_approval
@@ -111,7 +112,7 @@ class InstructionPreviewRequest(BaseModel):
 async def instruction_preview(body: InstructionPreviewRequest):
     if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
         raise HTTPException(status_code=403, detail="Instruction preview is disabled")
-    if not os.getenv("GROQ_API_KEY", "").strip():
+    if rule_plan(body.instruction) is None and not os.getenv("GROQ_API_KEY", "").strip():
         raise HTTPException(status_code=503, detail="AI planning provider is not configured")
     return await preview_instruction(body.instruction)
 

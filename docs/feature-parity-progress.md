@@ -14,10 +14,11 @@ were not replaced. This document reports implementation, not remote PR status.
 | 3 | `feature/test-lifecycle-execution` | Bound variables/custom names, explicit repeats, optional cleanup diagnostics, pre-cleanup evidence, operator headed mode and aggregate history. Secure saved sessions still depend on PR 7. |
 | 4 | `feature/demo-workflow-parity` | Expanded browser-local Projects, Tasks/due dates, Users, Settings, Profile and Playground; retained Billing; DOM variants, native dialogs, responsive fixes and isolated browser regressions. |
 | 5 | `feature/shared-ai-service` | Shared Groq configuration, atomic PostgreSQL budgets/usage, expiring validated cache, safe diagnostics, migration 0005 and mocked-provider/database coverage. Existing AI call paths integrated; workflow expansion stays in PR 6. |
+| 6 | `feature/workflow-planning` | All-or-nothing explicit-command rules, shared-LLM version-two workflow fallback, parser provenance, compact control contracts/options and current-state grounding with focused clarification. No execution or dashboard cutover. |
 
 PR publication/merge is separate from implementation. Branch 2 is stacked on
 branch 1; branch 3 is stacked on branch 2; branch 4 is stacked on branch 3;
-branch 5 is stacked on branch 4.
+branch 5 is stacked on branch 4; branch 6 is stacked on branch 5.
 Review each against its immediate dependency and merge in order, retargeting
 to `develop` only after dependencies
 land and the resulting diff is reviewed. Do not force-push or overwrite develop.
@@ -47,11 +48,19 @@ the first run; the complete isolated rerun passed without frontend changes.
 See [shared AI service](shared-ai-service.md) for migration, accounting caveats,
 private diagnostics and the boundary between application and provider quotas.
 
+PR 6 verification passed all 292 Python tests with isolated PostgreSQL 18 and
+Chromium enabled (no skipped tests), the three Node parser tests and both frontend
+production builds. The disposable database container was removed after testing;
+the application database and original prototype were not changed. Provider HTTP
+responses were mocked. CI now runs the new read-only control-contract browser
+fixture explicitly. The existing Starlette/httpx warning remains non-failing.
+See [workflow preview](dashboard-instruction-preview.md) for grammar, provenance,
+current-state limits and deferred discovery/session work.
+
 ## Remaining implementation, in agreed order
 
 | Order | Work |
 | --- | --- |
-| 6 | Rules-first parsing, LLM fallback and grounded workflow generation. |
 | 7 | Encrypted origin-scoped browser sessions, credential references and target policy. |
 | 8 | Durable jobs, progress, cancellation, idempotency and restart handling. |
 | 9 | Core dashboard wiring to FastAPI, including library operations and metrics. |
@@ -73,6 +82,7 @@ private diagnostics and the boundary between application and provider quotas.
 The shared dashboard still uses Express. Saved-plan endpoints now apply target
 paths, variables, and repeats, but saved-session execution is explicitly blocked
 until PR 7. Version-two plans can be saved and explicitly run through the
-existing opt-in saved-plan endpoints; the LLM preview continues to produce
-version-one drafts. No production database migrations, live provider tests or
+existing opt-in saved-plan endpoints; instruction preview now produces review-only
+version-two drafts through rules or shared AI. The native `/instructions/run`
+helper retains its five-action version-one contract. No production database migrations, live provider tests or
 external active probes were performed.

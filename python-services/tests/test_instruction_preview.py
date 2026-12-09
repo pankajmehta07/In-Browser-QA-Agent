@@ -1,4 +1,3 @@
-import json
 import os
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -8,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 from api.main import app
 from extractors.accessibility import AccessibilitySnapshot
-from parser.natural_language import InstructionResponse
+from core.ai_service import AiResult
 
 
 class InstructionPreviewTests(TestCase):
@@ -33,8 +32,9 @@ class InstructionPreviewTests(TestCase):
             return_value=AccessibilitySnapshot(url=self.page.url, total_count=2, nodes=self.nodes)))
         self.steps = [{"action": "type", "target": "Email", "value": "user@example.com"},
                       {"action": "click", "target": "Login"}]
-        self.ai = stack.enter_context(patch("parser.natural_language.respond_to_instruction", new_callable=AsyncMock,
-            return_value=InstructionResponse(kind="test", steps_json=json.dumps(self.steps))))
+        self.service = MagicMock()
+        self.ai = self.service.generate = AsyncMock(return_value=AiResult(value={"plan": {"schema_version": 2, "steps": self.steps}, "questions": []}, metadata={}))
+        stack.enter_context(patch("parser.workflow.get_ai_service", return_value=self.service))
         self.save = stack.enter_context(patch("api.routers.compat.save_test", new_callable=AsyncMock))
         self.client = stack.enter_context(TestClient(app))
         self.path = "/compat/instructions/preview"
@@ -54,7 +54,7 @@ class InstructionPreviewTests(TestCase):
         self.close.assert_awaited_once()
 
     def test_unobserved_future_state_is_needs_input_not_ready(self):
-        self.ai.return_value = InstructionResponse(kind="test", steps_json=json.dumps([{"action": "click", "target": "Create Project"}]))
+        self.ai.return_value = AiResult(value={"plan": {"schema_version": 2, "steps": [{"action": "click", "target": "Create Project"}]}, "questions": []}, metadata={})
         response = self.client.post(self.path, json=self.body)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "needs_input")
@@ -63,7 +63,7 @@ class InstructionPreviewTests(TestCase):
         self.save.assert_not_awaited()
 
     def test_invalid_provider_steps_are_not_silently_dropped(self):
-        self.ai.return_value = InstructionResponse(kind="test", steps_json=json.dumps([*self.steps, {"action": "delete", "target": "Project"}]))
+        self.ai.return_value = AiResult(value={"plan": {"schema_version": 2, "steps": [*self.steps, {"action": "delete", "target": "Project"}]}, "questions": []}, metadata={})
         response = self.client.post(self.path, json=self.body)
         self.assertEqual(response.status_code, 502)
         self.assertNotIn("plan", response.json())
@@ -72,9 +72,9 @@ class InstructionPreviewTests(TestCase):
     def test_page_query_and_full_body_text_are_not_sent_to_provider(self):
         response = self.client.post(self.path, json=self.body)
         self.assertEqual(response.status_code, 200)
-        context = self.ai.await_args.kwargs
-        self.assertEqual(context["snapshot"].url, "http://staging.example/login")
-        self.assertEqual(context["page_text"], "Login")
+        context = self.ai.await_args.args[1]["page"]
+        self.assertEqual(context["url"], "http://staging.example/login")
+        self.assertEqual(context["headings"], ["Login"])
         self.page.locator.assert_not_called()
         self.assertNotIn("private=value", response.text)
 
@@ -96,6 +96,14 @@ class InstructionPreviewTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.ai.assert_not_awaited()
         self.close.assert_awaited_once()
+
+    def test_rules_preview_needs_no_provider_key_and_never_calls_llm(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
+            response = self.client.post(self.path, json={**self.body, "instruction": 'Click "Login".'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["parser"]["source"], "rules")
+        self.ai.assert_not_awaited()
+        self.save.assert_not_awaited()
 
     def test_provider_failure_is_sanitized_and_browser_is_closed(self):
         self.ai.side_effect = RuntimeError("private provider API key")
