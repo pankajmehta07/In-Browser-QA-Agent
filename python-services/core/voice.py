@@ -9,7 +9,7 @@ import wave
 import groq
 import httpx
 
-from core.ai_service import AiConfigurationError, AiError, AiResponseError, redact, _provider_error
+from core.ai_service import AiConfigurationError, AiError, AiResponseError, redact, _provider_error, sdk_base_url
 
 MAX_AUDIO_BYTES = 1000000
 
@@ -53,8 +53,7 @@ async def transcribe(service, content):
         await service.store.settle(identity, status=status, input_tokens=0, output_tokens=0,
             charged_tokens=reserved, estimated=True, error_code=code)
     try:
-        # This SDK's audio resource supplies /openai/v1 itself.
-        async with groq.AsyncGroq(api_key=settings.api_key, base_url=settings.base_url.removesuffix('/openai/v1'),
+        async with groq.AsyncGroq(api_key=settings.api_key, base_url=sdk_base_url(settings.base_url),
                 timeout=settings.timeout, max_retries=0, http_client=httpx.AsyncClient(transport=service.transport)) as client:
             response = await client.audio.transcriptions.create(model=model,
                 file=('voice.wav', content, 'audio/wav'), response_format='json', temperature=0)

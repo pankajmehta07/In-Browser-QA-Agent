@@ -35,6 +35,7 @@ the complete prototype has not been migrated or enabled in develop.
 | 15 | [#65](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/65) | slice 14 |
 | 16 | [#66](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/66) | slice 15 |
 | 17 | [#67](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/67) | slice 16 |
+| 18 | [#68](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/68) | slice 17 |
 
 Slice 16 adds selected-draft conversational feedback, optional explicitly confirmed
 goal updates, scoped message history, checkpointed proposals, and atomic revision
@@ -73,6 +74,12 @@ held-out evaluation (23), and deployment/cutover acceptance (24). They are not
 implemented or approved by the tests above. Hosted configuration, human-labelled
 held-out outcomes and deployment evidence are still required for their release
 gates; the 80% executability and improved-detection gates remain unmeasured.
+
+A separate provider-endpoint correction normalizes the configured trailing API
+suffix before passing it to the pinned SDK, which already supplies that suffix
+in resource paths. A mocked HTTP path regression reproduced the previous default
+and proxy 404s. Text-cache keys are versioned forward so old endpoint-derived
+entries are not reused; no published plan or observation digest is rewritten.
 
 Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
 records, initial/restoration/interaction action journals, zero-model legacy

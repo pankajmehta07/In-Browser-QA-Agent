@@ -215,7 +215,7 @@ class AiService:
         encoded = json.dumps(messages, ensure_ascii=True, separators=(",", ":")).encode()
         if len(encoded) > settings.max_request_bytes:
             raise AiRequestTooLargeError()
-        key = hashlib.sha256(json.dumps({"version": 1, "task": task, "model": model, "endpoint": settings.base_url,
+        key = hashlib.sha256(json.dumps({"version": 2, "task": task, "model": model, "endpoint": settings.base_url,
             "account": hashlib.sha256(settings.api_key.encode()).hexdigest(), "messages": messages,
             "outputLimit": output_limit}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         can_cache = cache and settings.cache_ttl > 0 and not sensitive
@@ -250,7 +250,7 @@ class AiService:
         identity = await self.store.reserve(settings.scope, task, model, reserved, settings.daily_budget)
         input_tokens, output_tokens, charge, estimated = 0, 0, reserved, True
         try:
-            async with groq.AsyncGroq(api_key=settings.api_key, base_url=settings.base_url, timeout=settings.timeout,
+            async with groq.AsyncGroq(api_key=settings.api_key, base_url=sdk_base_url(settings.base_url), timeout=settings.timeout,
                     max_retries=0, http_client=httpx.AsyncClient(transport=self.transport)) as client:
                 response = await client.chat.completions.create(model=model, messages=messages,
                     temperature=0, response_format={"type": "json_object"}, max_completion_tokens=output_limit)
@@ -296,3 +296,8 @@ class AiService:
 def get_ai_service():
     from stores.ai_store import PostgresAiStore
     return AiService(AiSettings.from_env(), PostgresAiStore())
+
+
+def sdk_base_url(configured):
+    # The pinned Groq SDK supplies /openai/v1 on its resource paths.
+    return configured.removesuffix('/openai/v1')

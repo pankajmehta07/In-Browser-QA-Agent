@@ -60,6 +60,18 @@ class AiServiceTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.store.requests, {})
 
+    async def test_sdk_endpoint_prefix_is_applied_exactly_once_for_default_and_proxy(self):
+        for base, expected in [('https://api.groq.com/openai/v1', '/openai/v1/chat/completions'),
+                               ('https://gateway.example/provider/openai/v1', '/provider/openai/v1/chat/completions'),
+                               ('https://gateway.example/provider', '/provider/openai/v1/chat/completions')]:
+            seen = []
+            async def respond(request):
+                seen.append(request.url.path)
+                return completion({'ok': True}) if request.url.path == expected else httpx.Response(404, json={'error': {'message': 'unexpected route'}})
+            with self.subTest(base=base):
+                await self.service(respond, GROQ_BASE_URL=base).generate('workflow', {}, Reply, cache=False)
+                self.assertEqual(seen, [expected])
+
     async def test_validated_cache_hits_cost_no_new_tokens_and_expire(self):
         service = self.service(LLM_CACHE_TTL_SECONDS="60")
         first = await service.generate("workflow", {"request": "check"}, Reply)
