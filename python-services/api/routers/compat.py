@@ -19,6 +19,7 @@ from api.routers.tests import RunSavedPlanRequest, RunSelectedSuiteRequest
 from api.run_screenshots import read_screenshot, ScreenshotConfigurationError, ScreenshotUnavailable
 from api.instruction_preview import preview_instruction
 from core.saved_suite import execute_selected_suite
+from core.ai_service import AiError
 from core.saved_plan import (
     PlanPersistenceError, SavedPlanNotFound, _origin,
     execute_prepared_plan, prepare_saved_plan,
@@ -47,6 +48,8 @@ class CompatibilityRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError:
                 return JSONResponse(status_code=422, content={"status": "failed", "errorMessage": "Invalid request. Check IDs, required fields, variant, reruns and optional plan."})
+            except AiError:
+                raise
             except HTTPException as exc:
                 return JSONResponse(status_code=exc.status_code, content={"status": "failed", "errorMessage": exc.detail})
             except Exception as exc:

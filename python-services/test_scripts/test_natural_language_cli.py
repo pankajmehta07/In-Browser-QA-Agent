@@ -30,6 +30,15 @@ class _FakePage:
 
 
 class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(patch("cli.run.request_plan_approval", return_value=("approve", "")))
+
+    async def test_denied_plan_executes_no_browser_action(self):
+        with patch("cli.run.request_plan_approval", return_value=("stop", "")):
+            model_call, run_action, _ = await self._run_responses([self._plan(0, 1)])
+        self.assertEqual(model_call.await_count, 1)
+        run_action.assert_not_awaited()
+
     def _passed_result(self, step):
         return RunResult(
             status="passed",
@@ -289,7 +298,7 @@ class NaturalLanguageCliTests(unittest.IsolatedAsyncioTestCase):
             )],
             usage=None, model="test",
         )
-        provider = SimpleNamespace(name="test", label="Test", model="test", max_input_tokens=30000)
+        provider = SimpleNamespace(name="test", label="Test", model="test", proposer_model="test", max_input_tokens=30000)
         call = AsyncMock(return_value=completion)
         with patch("parser.natural_language.get_provider", return_value=provider), \
              patch("parser.natural_language.budgeted_completion", call), \

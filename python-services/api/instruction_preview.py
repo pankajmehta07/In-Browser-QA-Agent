@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import HTTPException
 
 from core import browser
+from core.ai_service import AiError
 from core.saved_plan import _origin
 from extractors import accessibility
 from parser import natural_language
@@ -63,9 +64,12 @@ async def preview_instruction(instruction):
             response = await asyncio.wait_for(natural_language.respond_to_instruction(
                 instruction=instruction, snapshot=compact, page_title=title,
                 page_text="\n".join(headings)), timeout=45)
+        except AiError:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=502, detail="AI planning was unavailable or timed out; no test actions were executed") from exc
-        parser = {"source": "llm", "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        metadata = getattr(response, "metadata", {}) or {}
+        parser = {**metadata, "source": "llm", "model": metadata.get("model") or os.getenv("LLM_PLAN_MODEL", os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")),
                   "durationMs": int((time.perf_counter() - started) * 1000)}
         if response.kind != "test":
             return {"status": "needs_input", "reviewRequired": True, "plan": None, "parser": parser,

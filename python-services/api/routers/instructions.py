@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from parser.llm_output_parser import parse_llm_output
 from parser.natural_language import respond_to_instruction
+from core.ai_service import AiError
 from core.runner import run_test
 from core.browser import launch_browser, navigate_to, close_browser
 from extractors.accessibility import extract_accessibility_tree
@@ -69,10 +70,12 @@ async def run_instruction(body: RunInstructionRequest):
                     page_title=page_title,
                     page_text=page_text,
                 )
-            except Exception as error:
+            except AiError:
+                raise
+            except Exception:
                 raise HTTPException(
                     status_code=502,
-                    detail=f"LLM request failed: {error}",
+                    detail="AI request failed; no provider details were exposed and no generated steps were executed.",
                 )
 
             if response.kind == "answer":

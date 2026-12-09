@@ -114,3 +114,13 @@ class InstructionPreviewTests(TestCase):
                 response = self.client.post(self.path, json=self.body)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json()["status"], "needs_input")
+
+    def test_budget_and_rate_limit_diagnostics_survive_the_compatibility_api(self):
+        from core.ai_service import AiError
+        self.ai.side_effect = AiError("Wait for the provider rate limit.", code="ai_rate_limit",
+                                      status_code=429, retry_after_seconds=12)
+        response = self.client.post(self.path, json=self.body)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["ai"]["code"], "ai_rate_limit")
+        self.assertEqual(response.headers["retry-after"], "12")
+        self.close.assert_awaited_once()
