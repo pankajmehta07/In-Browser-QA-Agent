@@ -115,6 +115,8 @@ test("run requires review, pins revision and recovers job on reload without resu
   await expect.poll(() => state.writes.length).toBe(1);
   assert.deepEqual(state.writes[0].body, { kind: "run", confirm_execution: true, tests: [{ test_id: id, revision: 3 }] });
   assert.ok(state.writes[0].key);
+  await expect(page.getByRole("region", { name: "Job progress" })).toContainText("queued");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("browserqa.fastapi.job"))).toBe(jobId);
   await page.reload();
   await expect(page.getByRole("region", { name: "Job progress" })).toContainText("queued");
   assert.equal(state.writes.length, 1);
