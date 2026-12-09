@@ -5,6 +5,11 @@ separately authorized GET probes, exact-rule rechecks, advisory model review and
 workbook export. Express, native audit/comparison, CLI and saved plans retain
 their existing behavior. This is not a default runtime cutover.
 
+Compose passes the analysis settings to the Python service with disabled/empty
+defaults. It does not start workers, apply migrations or configure a production
+dashboard authentication gateway. Supply the same reviewed settings to a worker
+started outside that service environment.
+
 ## Setup
 
 Review/apply additive migration 0010 after 0001-0009 using the existing migration
