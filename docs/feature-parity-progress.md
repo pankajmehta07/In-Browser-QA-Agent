@@ -12,13 +12,15 @@ were not replaced. This document reports implementation, not remote PR status.
 | 1 | `feature/test-configuration-provenance` | Validated configuration/provenance, additive migration 0003, API readback/partial edits, atomic revision history and upgrade tests. |
 | 2 | `feature/browser-action-parity` | Version-two control contracts/engine, additive migration 0004, preserved version-one semantics, control-aware failures, local browser fixtures and CI coverage. |
 | 3 | `feature/test-lifecycle-execution` | Bound variables/custom names, explicit repeats, optional cleanup diagnostics, pre-cleanup evidence, operator headed mode and aggregate history. Secure saved sessions still depend on PR 7. |
+| 4 | `feature/demo-workflow-parity` | Expanded browser-local Projects, Tasks/due dates, Users, Settings, Profile and Playground; retained Billing; DOM variants, native dialogs, responsive fixes and isolated browser regressions. |
 
 PR publication/merge is separate from implementation. Branch 2 is stacked on
-branch 1; branch 3 is stacked on branch 2. Review each against its immediate
-dependency and merge in order, retargeting to `develop` only after dependencies
+branch 1; branch 3 is stacked on branch 2; branch 4 is stacked on branch 3.
+Review each against its immediate dependency and merge in order, retargeting
+to `develop` only after dependencies
 land and the resulting diff is reviewed. Do not force-push or overwrite develop.
 
-Each implementation includes unit, PostgreSQL, and local Chromium tests. Provider
+Storage/runner implementations include unit, PostgreSQL, and local Chromium tests. Provider
 calls are mocked and browser writes use disposable loopback fixtures. Database
 tests use a separate PostgreSQL 18 container, not the application's database.
 PR 3 verification passed 247 Python tests with database/browser checks enabled,
@@ -27,11 +29,17 @@ The installed FastAPI/Starlette test client emits an upstream httpx deprecation
 warning. See [lifecycle execution](test-lifecycle-execution.md) for PR 3's behavior
 and verification commands.
 
+PR 4 adds frontend-only regression fixtures; no backend runtime or database
+changes. See [target demo workflows](target-demo-workflows.md) for demo
+credentials, browser-local persistence, simulated role limitations and tests.
+Verification passed 25 target-app browser tests, 247 Python tests with database
+and browser checks enabled, 20 existing Node/dashboard tests, and both frontend
+builds. PostgreSQL tests used an isolated disposable container, now removed.
+
 ## Remaining implementation, in agreed order
 
 | Order | Work |
 | --- | --- |
-| 4 | Updated demo app workflows and regression fixtures. |
 | 5 | Shared AI provider settings, budgets, usage, cache and diagnostics. |
 | 6 | Rules-first parsing, LLM fallback and grounded workflow generation. |
 | 7 | Encrypted origin-scoped browser sessions, credential references and target policy. |
