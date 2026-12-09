@@ -87,7 +87,7 @@ class DiscoveryPolicy(ScanPolicy):
 
 
 class BrowserObserver:
-    def __init__(self, target, *, options=None, storage_state=None, read_posts=(), readonly=True, headless=True):
+    def __init__(self, target, *, options=None, storage_state=None, read_posts=(), readonly=True, headless=True, before_dispatch=None):
         if storage_state is not None or read_posts or not readonly:
             raise ValueError("Discovery uses anonymous GET-only inspection; authenticated workflows require separate authorization.")
         self.target, self.readonly, self.headless = target, True, headless
@@ -95,6 +95,7 @@ class BrowserObserver:
         if self.options.readPostPaths:
             raise ValueError("POST dependencies require separate authorization.")
         self.attempts = 0
+        self.before_dispatch = before_dispatch
         self.blocked, self.dialogs = [], []
         self.playwright = self.browser = self.context = self.client = None
 
@@ -146,6 +147,7 @@ class BrowserObserver:
 
     async def _navigate(self, url):
         self.gateway.policy.destination(url, self.target)
+        if self.before_dispatch: await self.before_dispatch()
         for _ in range(11):
             self.gateway.document_redirect = None
             await self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
@@ -305,6 +307,7 @@ class BrowserObserver:
         if errors:
             raise ValueError(" ".join(errors))
         action, value = step["action"], step["value"]
+        if action not in ASSERTIONS and self.before_dispatch: await self.before_dispatch()
         if action == "click": await locator.click()
         elif action == "type": await locator.fill(value)
         elif action == "clear": await locator.fill("")

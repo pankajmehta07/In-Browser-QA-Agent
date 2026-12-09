@@ -53,6 +53,9 @@ class Worker:
             raise JobError("The operator target or job contract changed. Review before submitting a new job.")
         checkpoint = copy.deepcopy(row["checkpoint"])
         checkpoint.setdefault("events", [])
+        if row['kind'] == 'page_agent':
+            from core.agent_orchestrator import run_agent
+            return await run_agent(self.store, row)
         if row["kind"] in {"site_scan", "site_probe"}:
             scans = ScanStore(self.store.settings)
             async def save_scan(report):

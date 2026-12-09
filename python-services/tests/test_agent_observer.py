@@ -1,6 +1,7 @@
 import os
 import threading
 import unittest
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
@@ -76,3 +77,17 @@ class ObserverTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(StaleControlError):
                 await browser.act({'action': 'click', 'value': ''}, link, inspection_intent='navigate')
         self.assertFalse(any('/different' in value for value in self.server.reads))
+
+    async def test_real_browser_orchestration_saves_journey_and_drafts_without_writes(self):
+        from test_agent_orchestration import MemoryStore
+        from core.agent_orchestrator import Orchestrator
+        from core.agent_sessions import CreateSession
+        store = MemoryStore(CreateSession(goal='Test Results', confirmPageRead=True,
+                                          options=AgentOptions(maxDepth=1, maxActions=4)))
+        job = {'id': store.row['id'], 'owner_token': uuid.uuid4(), 'payload': {'target': self.target}}
+        result = await Orchestrator(store, job).run()
+        self.assertEqual(result['status'], 'completed')
+        self.assertEqual(len(store.row['data']['graph']['edges']), 1)
+        self.assertTrue(store.row['data']['cases'])
+        self.assertTrue(any(path.startswith('/next') for path in self.server.reads))
+        self.assertEqual(self.server.writes, [])

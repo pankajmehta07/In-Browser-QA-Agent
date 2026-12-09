@@ -22,12 +22,13 @@ export function fastapiGateway({ target, token = "" }) {
           || (request.headers.origin && request.headers.origin !== host.origin)
           || (request.headers["sec-fetch-site"] && !["same-origin", "none"].includes(request.headers["sec-fetch-site"]))) return fail(403, "Local same-origin requests only.");
       const path = request.url.slice(4);
-      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|site-analysis|sessions\/status)(\/|\?|$)/.test(path)
+      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|site-analysis|page-agent|sessions\/status)(\/|\?|$)/.test(path)
           || /%|\\|\.\./.test(path.split("?")[0])) return fail(404, "Unknown workspace endpoint.");
       if (!["GET", "POST", "PUT", "DELETE"].includes(request.method)) return fail(405, "Unsupported workspace method.");
       if (["POST", "PUT"].includes(request.method) && !/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) return fail(415, "JSON requests only.");
       const headers = { "content-type": request.headers["content-type"] || "application/json" };
       if (request.headers["idempotency-key"]) headers["Idempotency-Key"] = request.headers["idempotency-key"];
+      if (request.headers['expected-target']) headers['Expected-Target'] = request.headers['expected-target'];
       if (token) headers.Authorization = `Bearer ${token}`;
       const proxy = http.request(new URL(path, upstream), { method: request.method, headers }, remote => {
         // Forward the API contract, never backend cookies, redirects or CORS headers.

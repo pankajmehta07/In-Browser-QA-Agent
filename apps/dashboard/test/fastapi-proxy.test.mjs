@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 
 test("local FastAPI gateway injects private auth but refuses foreign origins and destinations", async t => {
   const seen = [];
+  let consentTarget;
   const backend = createHttpServer((request, response) => {
     seen.push({ url: request.url, authorization: request.headers.authorization });
+    consentTarget = request.headers['expected-target'];
     if (request.url.endsWith("/workbook")) response.setHeader("content-disposition", 'attachment; filename="site-analysis-11111111-1111-4111-8111-111111111111.xlsx"');
     if (request.url.endsWith("/unsafe")) response.setHeader("content-disposition", 'attachment; filename="private.env"');
     response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ ok: true }));
@@ -32,5 +34,9 @@ test("local FastAPI gateway injects private auth but refuses foreign origins and
   assert.match(workbook.headers.get("content-disposition"), /site-analysis-.*\.xlsx/);
   const unsafe = await fetch(`${url}/api/site-analysis/unsafe`);
   assert.equal(unsafe.headers.get("content-disposition"), null);
+  const agent = await fetch(`${url}/api/page-agent`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Expected-Target': 'https://staging.example/' }, body: '{}' });
+  assert.equal(agent.status, 200);
+  assert.equal(consentTarget, 'https://staging.example/');
   assert.throws(() => fastapiGateway({ target: "https://outside.invalid", token: "secret" }), /loopback/);
 });

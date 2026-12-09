@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-12 are implemented with the
+As of 2026-12-09, slices 1-13 are implemented with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 13-24 below remain pending;
+Slices 14-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -29,6 +29,25 @@ the complete prototype has not been migrated or enabled in develop.
 | 9 | [#59](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/59) | slice 8 |
 | 10 | [#60](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/60) | slice 9 |
 | 11 | [#61](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/61) | slice 10 |
+| 12 | [#62](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/62) | slice 11 |
+
+Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
+records, initial/restoration/interaction action journals, zero-model legacy
+discovery, budgeted LLM drafts and optional advisory critique. Model stage and
+malformed-decision checkpoints survive provider pauses; uncertain browser actions
+require acknowledgment and are not replayed. Session/Explorer-half and daily AI
+reservations share one atomic transaction. The new operator API is opt-in.
+Draft trials, publication and conversation UI remain slice 14 work; this is not
+automatic functional testing or an unfamiliar-site accuracy claim. See
+[Page Agent sessions](page-agent-sessions.md) for migration and permission limits.
+
+Slice 12 CI passed all three jobs. Slice 13's first full local run after migration
+fixture updates passed 438 tests; focused branch/restoration, deadline, action
+budget, correction/provider pause, real-worker/Chromium/PostgreSQL and atomic
+session-budget checks also passed. A final cumulative run includes those added
+regressions. All 17 existing FastAPI dashboard/gateway tests and the default
+dashboard production build passed; Compose validation passed. No live provider
+request, production migration or external website probe was used.
 
 Current cumulative local verification at slice 11: 413 Python tests with real
 Chromium and isolated PostgreSQL 18, 17 FastAPI dashboard/gateway checks, 11

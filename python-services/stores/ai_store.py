@@ -44,6 +44,8 @@ class PostgresAiStore:
                 INSERT INTO ai_requests(id, scope, usage_day, task, model, status, reserved_tokens, charged_tokens)
                 VALUES (%s, %s, %s, %s, %s, 'reserved', %s, %s)
             """, (identity, scope, row[0], task, model, tokens, tokens))
+            from core.agent_budget import reserve_session
+            await reserve_session(connection, identity, tokens)
         return str(identity)
 
     @storage_errors
@@ -61,6 +63,8 @@ class PostgresAiStore:
                 UPDATE ai_daily_usage SET budget_tokens = budget_tokens + %s
                 WHERE scope = %s AND usage_day = %s
             """, (charged_tokens - row[2], row[0], row[1]))
+            from core.agent_budget import settle_session
+            await settle_session(connection, identity, charged_tokens - row[2])
             await connection.execute("""
                 UPDATE ai_requests SET status = %s, input_tokens = %s, output_tokens = %s,
                     charged_tokens = %s, tokens_estimated = %s, error_code = %s, finished_at = NOW()

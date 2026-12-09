@@ -66,3 +66,25 @@ def validate_decision(raw, payload):
     if error:
         raise ValueError(error)
     return decision
+
+
+def planning_payload(graph, *, max_bytes=6500, evidence_ids=None):
+    selected = [state for state in graph['states'] if evidence_ids is None or state['id'] in evidence_ids]
+    payload = {'format': 'planning-evidence-v1', 'observations': [
+        {'id': state['id'], 'url': state['url'], 'title': state.get('title', ''),
+         'controls': [compact_control(c) for c in state['controls']]} for state in selected],
+        'transitions': [{'from': edge['from'], 'to': edge['to'], 'action': edge['action']['action']}
+                        for edge in graph['edges'][-10:]], 'omittedControls': 0, 'omittedStates': 0}
+    def size(): return len(json.dumps(payload, ensure_ascii=True).encode())
+    while size() > max_bytes:
+        controls = [state['controls'] for state in payload['observations'] if state['controls']]
+        if controls:
+            max(controls, key=len).pop()
+            payload['omittedControls'] += 1
+        elif payload['observations']:
+            payload['observations'].pop(0)
+            payload['omittedStates'] += 1
+        elif payload['transitions']:
+            payload['transitions'].pop(0)
+        else: raise ValueError('Required planning evidence exceeds the payload ceiling.')
+    return payload

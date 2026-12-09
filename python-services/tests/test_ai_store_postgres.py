@@ -15,6 +15,7 @@ from psycopg_pool import AsyncConnectionPool
 from core.ai_service import AiBudgetError, AiStorageError
 from stores.ai_store import PostgresAiStore
 from stores.migrations import migrate
+from core.agent_budget import agent_request
 
 
 def setUpModule():
@@ -66,6 +67,47 @@ class AiStorePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(isinstance(value, AiBudgetError) for value in results), 9)
         self.assertEqual(await self.scalar("SELECT budget_tokens FROM ai_daily_usage"), 60)
         self.assertEqual(await self.scalar("SELECT COUNT(*) FROM ai_requests"), 1)
+
+    async def session_budget(self):
+        identity, owner = uuid.uuid4(), uuid.uuid4()
+        await self.connection.execute('''INSERT INTO background_jobs(id,scope,idempotency_key,request_hash,kind,payload,
+            status,owner_token,lease_until) VALUES (%s,'service','agent-budget',%s,'page_agent','{}','running',%s,NOW()+INTERVAL '60 seconds')''',
+            (identity, 'a' * 64, owner))
+        await self.connection.execute('''INSERT INTO agent_sessions(scope,id,data,token_limit,expires_at)
+            VALUES ('service',%s,'{}',1000,NOW()+INTERVAL '300 seconds')''', (identity,))
+        return identity, owner
+
+    async def test_agent_and_daily_reservations_share_atomic_transaction_and_explorer_half(self):
+        identity, owner = await self.session_budget()
+        context = agent_request.set(('service', identity, owner, 'explore'))
+        try:
+            reservations = await asyncio.gather(*[self.store.reserve('service', 'parse', 'model', 200, 10000)
+                                                  for _ in range(6)], return_exceptions=True)
+            accepted = [value for value in reservations if isinstance(value, str)]
+            self.assertEqual(len(accepted), 2)
+            self.assertEqual(await self.scalar('SELECT budget_tokens FROM ai_daily_usage'), 400)
+            self.assertEqual(await self.scalar('SELECT explorer_tokens FROM agent_sessions'), 400)
+            await self.store.settle(accepted[0], status='succeeded', input_tokens=4, output_tokens=3, charged_tokens=7, estimated=False)
+            await self.store.settle(accepted[0], status='succeeded', input_tokens=4, output_tokens=3, charged_tokens=7, estimated=False)
+            self.assertEqual(await self.scalar('SELECT budget_tokens FROM agent_sessions'), 207)
+            self.assertEqual(await self.scalar('SELECT budget_tokens FROM ai_daily_usage'), 207)
+            agent_request.set(('service', identity, owner, 'plan'))
+            with self.assertRaises(AiBudgetError): await self.store.reserve('service', 'workflow', 'model', 800, 10000)
+            self.assertEqual(await self.scalar('SELECT budget_tokens FROM ai_daily_usage'), 207)
+            self.assertEqual(await self.scalar('SELECT count(*) FROM ai_requests'), 2)
+        finally:
+            agent_request.reset(context)
+
+    async def test_revoked_agent_worker_cannot_reserve_or_consume_daily_budget(self):
+        identity, owner = await self.session_budget()
+        await self.connection.execute('UPDATE background_jobs SET cancel_requested=TRUE WHERE id=%s', (identity,))
+        token = agent_request.set(('service', identity, owner, 'plan'))
+        try:
+            with self.assertRaises(AiStorageError): await self.store.reserve('service', 'workflow', 'model', 100, 10000)
+        finally:
+            agent_request.reset(token)
+        self.assertEqual(await self.scalar('SELECT count(*) FROM ai_requests'), 0)
+        self.assertEqual(await self.scalar('SELECT count(*) FROM ai_daily_usage'), 0)
 
     async def test_settlement_is_idempotent_and_releases_unused_reservation_once(self):
         identity = await self.store.reserve("service", "workflow", "model", 60, 100)
