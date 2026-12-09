@@ -79,3 +79,11 @@ class JobApiTests(unittest.TestCase):
             self.assertEqual(self.client.get("/jobs", headers=self.headers).status_code, 403)
         self.store.get.return_value = None
         self.assertEqual(self.client.get("/jobs/" + IDENTITY, headers=self.headers).status_code, 404)
+
+    def test_scan_scope_denial_returns_a_reason_code_without_queuing_work(self):
+        self.store.find_key.return_value = None
+        with patch.dict(os.environ, {"ENABLE_SITE_ANALYSIS": "true", "SCAN_ALLOWED_ORIGINS": "https://other.example"}):
+            response = self.client.post("/jobs", json={"kind": "site_scan", "confirm_page_read": True}, headers=self.headers)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["code"], "scan_origin_not_authorized")
+        self.store.enqueue.assert_not_called()

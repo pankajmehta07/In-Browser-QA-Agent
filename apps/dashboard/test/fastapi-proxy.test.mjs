@@ -8,6 +8,8 @@ test("local FastAPI gateway injects private auth but refuses foreign origins and
   const seen = [];
   const backend = createHttpServer((request, response) => {
     seen.push({ url: request.url, authorization: request.headers.authorization });
+    if (request.url.endsWith("/workbook")) response.setHeader("content-disposition", 'attachment; filename="site-analysis-11111111-1111-4111-8111-111111111111.xlsx"');
+    if (request.url.endsWith("/unsafe")) response.setHeader("content-disposition", 'attachment; filename="private.env"');
     response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ ok: true }));
   });
   await new Promise(resolve => backend.listen(0, "127.0.0.1", resolve));
@@ -26,5 +28,9 @@ test("local FastAPI gateway injects private auth but refuses foreign origins and
   assert.equal((await fetch(`${url}/api/jobs`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })).status, 415);
   assert.equal((await fetch(`${url}/api/admin`)).status, 404);
   assert.equal(seen.length, 1);
+  const workbook = await fetch(`${url}/api/site-analysis/11111111-1111-4111-8111-111111111111/workbook`);
+  assert.match(workbook.headers.get("content-disposition"), /site-analysis-.*\.xlsx/);
+  const unsafe = await fetch(`${url}/api/site-analysis/unsafe`);
+  assert.equal(unsafe.headers.get("content-disposition"), null);
   assert.throws(() => fastapiGateway({ target: "https://outside.invalid", token: "secret" }), /loopback/);
 });

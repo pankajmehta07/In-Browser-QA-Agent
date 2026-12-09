@@ -6,7 +6,7 @@
   "scripts": {
     "test:requests": "node --test test/save-delete.test.mjs",
     "test:api": "node --test test/api-errors.test.mjs",
-    "test:fastapi": "node --test test/fastapi-*.test.mjs",
+    "test:fastapi": "node --test --test-concurrency=1 test/fastapi-*.test.mjs",
     "dev": "vite --port 5174",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 5174"

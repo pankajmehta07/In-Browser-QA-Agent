@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "vite";
 import { chromium, expect } from "@playwright/test";
+import { blockForeignRequests } from "./browser-fixture.mjs";
 
 let server, browser, url;
 const id = "11111111-1111-4111-8111-111111111111";
@@ -29,6 +30,7 @@ after(async () => { await browser?.close(); await server?.close(); });
 async function workspace(t, overrides = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" }); t.after(() => context.close());
   const page = await context.newPage(); page.setDefaultTimeout(3500);
+  await blockForeignRequests(page, new URL(url).origin);
   page.on("pageerror", error => console.error("Workspace browser error:", error.message));
   const state = { writes: [], tests: [{ id, name: "Projects smoke", instruction: "Review Projects", revision: 3,
     variant: "original", reruns: 1, plan, configuration: { category: "Regression", source_metadata: { origin: "review" } } }],
@@ -69,7 +71,7 @@ async function workspace(t, overrides = {}) {
     }
     return json({ errorMessage: `Unhandled fixture: ${method} ${path}` }, 404);
   });
-  await page.goto(url);
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 10000 });
   return { page, state };
 }
 

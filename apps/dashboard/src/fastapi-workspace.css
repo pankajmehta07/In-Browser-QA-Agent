@@ -1,4 +1,5 @@
-.fast-workspace { letter-spacing: 0; }
+.fast-workspace { letter-spacing: 0; font-family: "DM Sans", Arial, sans-serif; }
+.fast-workspace h1, .fast-workspace h2, .fast-workspace h3, .fast-workspace .product-brand { font-family: "Manrope", Arial, sans-serif; }
 .fast-workspace h2 { font-size: 20px; }
 .fast-workspace h3 { font-size: 16px; margin-block: 16px 10px; }
 .fast-workspace button { min-height: 44px; }

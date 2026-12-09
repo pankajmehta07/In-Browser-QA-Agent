@@ -77,7 +77,9 @@ class ScanPolicy:
                 allowed.add(normalized)
         if base not in allowed:
             raise ScanBlocked("scan_origin_not_authorized")
-        return cls(target, os.getenv("SCAN_ALLOW_LOOPBACK", "false").lower() == "true")
+        policy = cls(target, os.getenv("SCAN_ALLOW_LOOPBACK", "false").lower() == "true")
+        policy.destination(target, target)
+        return policy
 
     def destination(self, value, base):
         if not isinstance(value, str) or "\\" in value or any(ord(c) < 33 for c in value):
@@ -217,7 +219,7 @@ OBSERVE = """() => {
 }"""
 
 
-def observations_to_findings(observation, location, status):
+def observations_to_findings(observation, location, status, *, recheckable=False, snapshot_key=None):
     rules = []
     if status >= 400:
         rules.append(("http_error", "high", f"Main document returned HTTP {status}", "The inspected document returned an HTTP error."))
@@ -232,14 +234,14 @@ def observations_to_findings(observation, location, status):
         rules.append(("missing_image_alt", "medium", "Images have no alt attribute", f"{observation['missing_image_alt']} images lacked an alt attribute."))
     if observation.get("overflow"):
         rules.append(("horizontal_overflow", "medium", "Document exceeds viewport width", "Observed document width exceeded viewport width by more than two pixels."))
-    return [{"id": hashlib.sha256(f"{location}|{rule}".encode()).hexdigest()[:24], "rule": rule,
+    return [{"id": hashlib.sha256(f"{snapshot_key or location}|{rule}".encode()).hexdigest()[:24], "rule": rule,
              "severity": severity, "title": title, "observed": evidence, "location": location,
-             "basis": "observed", "confirmed_business_bug": False} for rule, severity, title, evidence in rules]
+             "basis": "observed", "confirmed_business_bug": False, "recheckable": recheckable} for rule, severity, title, evidence in rules]
 
 
 async def run_scan(target, options, save_report, progress):
     policy = ScanPolicy.from_env(target)
-    report = {"version": 1, "target": public_location(target), "status": "partial", "pages": [], "findings": [],
+    report = {"version": 1, "observation_format": 2, "target": public_location(target), "status": "partial", "pages": [], "findings": [],
               "limitations": ["Unauthenticated GET-only observation; no submissions or business-rule verification.",
                               "DOM name hints are not a full accessibility conformance audit.",
                               "Cross-origin dependencies, nested frame contents, closed shadow DOM and hash-only routes are not inspected."],
@@ -286,7 +288,10 @@ async def run_scan(target, options, save_report, progress):
                                     "control_count": observation["control_count"], "frames": observation["frames"],
                                     "omitted_links": observation["omitted_links"], "authentication_hint": observation["password_fields"] > 0,
                                     "readiness": "domcontentloaded_sample", "viewport": "1280x800"})
-                                report["findings"].extend(observations_to_findings(observation, location, response.status if response else 0))
+                                exact_url = not urlsplit(page.url).query and not urlsplit(page.url).fragment
+                                snapshot_key = hashlib.sha256(page.url.encode()).hexdigest()
+                                report["findings"].extend(observations_to_findings(observation, location, response.status if response else 0,
+                                    recheckable=exact_url, snapshot_key=snapshot_key))
                                 for link in observation["links"]:
                                     try:
                                         destination = policy.destination(link, page.url)

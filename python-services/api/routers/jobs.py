@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from core.jobs import JobRequest, JobError, JobStorageError, JobSettings, public_job, submit
 from core.saved_plan import SavedPlanNotFound
 from stores.job_store import JobStore
+from core.ai_service import AiError
+from core.site_scan import ScanBlocked
 
 
 class JobRoute(APIRoute):
@@ -28,10 +30,14 @@ class JobRoute(APIRoute):
                 return JSONResponse(status_code=409, content={"errorMessage": str(error)})
             except JobStorageError as error:
                 return JSONResponse(status_code=503, content={"errorMessage": str(error)})
+            except ScanBlocked as error:
+                return JSONResponse(status_code=403, content={"errorMessage": "Website check blocked: " + str(error), "code": str(error)})
             except ValueError:
                 return JSONResponse(status_code=409, content={"errorMessage": "Review the pinned plan, variables, target and revision before submitting work."})
             except HTTPException as error:
                 return JSONResponse(status_code=error.status_code, content={"errorMessage": error.detail})
+            except AiError:
+                raise
             except Exception:
                 return JSONResponse(status_code=503, content={"errorMessage": "Job operation could not complete. Check job status before retrying."})
         return safe_errors

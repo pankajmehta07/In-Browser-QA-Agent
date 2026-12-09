@@ -9,6 +9,13 @@ from stores.job_store import JobStore
 
 
 class ScanStore(JobStore):
+    async def save_review(self, identity, expected_revision, result):
+        if len(json.dumps(result, allow_nan=False).encode()) > 20000:
+            raise JobStorageError("Model review exceeds the storage limit.")
+        return await self._transaction(lambda connection: connection.execute("""UPDATE site_scans SET review=%s,
+            review_report_revision=%s WHERE scope=%s AND job_id=%s AND revision=%s RETURNING revision""",
+            (Jsonb(result), expected_revision, self.settings.scope, identity, expected_revision)).fetchone())
+
     async def save(self, identity, owner, report):
         if report.get("version") != 1 or len(json.dumps(report, ensure_ascii=False, allow_nan=False).encode()) > 900000:
             raise JobStorageError("Scan evidence exceeds its version or storage limit.")

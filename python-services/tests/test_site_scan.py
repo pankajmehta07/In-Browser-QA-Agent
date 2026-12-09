@@ -151,3 +151,10 @@ class ScanNetworkTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"ENABLE_SITE_ANALYSIS": "false"}), self.assertRaises(ValueError):
             await submit(store, body, "scan-1", TARGET)
         store.enqueue.assert_not_awaited()
+
+    async def test_displayed_scan_origin_cannot_change_before_submission(self):
+        body = JobRequest.model_validate({"kind": "site_scan", "confirm_page_read": True, "expected_scan_origin": "https://previous.example"})
+        store = type("Store", (), {"find_key": AsyncMock(return_value=None), "enqueue": AsyncMock()})()
+        with patch.dict(os.environ, {"ENABLE_SITE_ANALYSIS": "true", "SCAN_ALLOWED_ORIGINS": "https://staging.example"}), self.assertRaises(ValueError):
+            await submit(store, body, "reviewed-origin-1", TARGET)
+        store.enqueue.assert_not_awaited()

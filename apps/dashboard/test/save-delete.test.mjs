@@ -3,6 +3,7 @@ import { before, after, test as nodeTest } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium, expect } from "@playwright/test";
+import { blockForeignRequests } from "./browser-fixture.mjs";
 
 let server;
 let browser;
@@ -14,6 +15,7 @@ before(async () => {
   server = await createServer({
     configFile: false,
     root: fileURLToPath(new URL("../", import.meta.url)),
+    define: { "import.meta.env.VITE_DASHBOARD_BACKEND": JSON.stringify("express") },
     logLevel: "silent",
     server: { host: "127.0.0.1", port: 0 },
   });
@@ -40,6 +42,7 @@ async function dashboard(t, options = {}) {
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
+  await blockForeignRequests(page, new URL(baseUrl).origin);
   const state = {
     tests: [
       { id: "one", name: "First test", instruction: "Go to Projects.", variant: "original", reruns: 1 },

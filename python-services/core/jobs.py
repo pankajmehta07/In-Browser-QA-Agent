@@ -12,8 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.saved_plan import prepare_saved_plan
 from core.saved_suite import SuiteSelection
 from core.plan_lifecycle import execution_options, origin
-from core.site_scan import ScanOptions, ScanPolicy
+from core.site_scan import ScanOptions, ScanPolicy, url_parts
 from core.active_probe import ProbeOptions
+from core.scan_recheck import RecheckReference, prepare_recheck
 
 
 class JobError(ValueError):
@@ -60,9 +61,16 @@ class JobRequest(BaseModel):
     use_saved_session: bool = False
     scan: ScanOptions | None = None
     probe: ProbeOptions | None = None
+    expected_scan_origin: str | None = Field(default=None, max_length=2048)
+    recheck: RecheckReference | None = None
 
     @model_validator(mode="after")
     def consistent_request(self):
+        if self.recheck is not None and (self.kind != "site_scan" or self.scan is not None):
+            raise ValueError("A recheck uses its pinned rule and one-page limits, not arbitrary scan options")
+        if self.expected_scan_origin is not None:
+            if self.kind not in {"site_scan", "site_probe"} or url_parts(self.expected_scan_origin)[1] != self.expected_scan_origin:
+                raise ValueError("Expected scan origin belongs only to scoped analysis operations")
         if self.kind == "site_probe":
             if self.probe is None or self.scan is not None or self.tests or self.confirm_execution or self.allow_ai or self.use_saved_session or self.instruction is not None or not self.confirm_page_read:
                 raise ValueError("A probe requires explicit scoped authorization and page-read consent without write or provider access")
@@ -90,6 +98,10 @@ def request_hash(body, target):
         request.pop("scan", None)  # Keep persisted v1 idempotency hashes unchanged.
     if request.get("probe") is None:
         request.pop("probe", None)
+    if request.get("expected_scan_origin") is None:
+        request.pop("expected_scan_origin", None)
+    if request.get("recheck") is None:
+        request.pop("recheck", None)
     value = {"version": 1, "request": request, "target": target}
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -98,6 +110,8 @@ async def submit(store, body, key, target):
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", key):
         raise JobError("Provide a bounded ASCII Idempotency-Key for this exact reviewed request.")
     origin(target)
+    if body.expected_scan_origin is not None and body.expected_scan_origin != url_parts(target)[1]:
+        raise JobConflict("The authorized target changed. Reload the configuration and review scope before submitting.")
     digest = request_hash(body, target)
     previous = await store.find_key(key)
     if previous:
@@ -110,6 +124,10 @@ async def submit(store, body, key, target):
     elif body.kind == "site_scan":
         ScanPolicy.from_env(target)
         units = []
+        if body.recheck:
+            from stores.scan_store import ScanStore
+            source = await ScanStore(store.settings).get(body.recheck.scan_id)
+            pinned_recheck = prepare_recheck(source, body.recheck, target)
     elif body.kind == "workflow_preview":
         if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
             raise JobError("Instruction preview is disabled.")
@@ -126,6 +144,8 @@ async def submit(store, body, key, target):
                "instruction": body.instruction, "use_saved_session": body.use_saved_session}
     if body.kind == "site_scan":
         payload["scan"] = (body.scan or ScanOptions()).model_dump()
+        if body.recheck:
+            payload["recheck"] = pinned_recheck
     if body.kind == "site_probe":
         payload["probe"] = body.probe.model_dump()
     if len(json.dumps(payload, allow_nan=False).encode()) > 1048576:

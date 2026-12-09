@@ -48,3 +48,19 @@ class ScanStorePostgresTests(unittest.IsolatedAsyncioTestCase):
         report = {"version": 1, "kind": "sql_error_probe", "pages": [], "findings": [], "status": "partial"}
         self.assertIsNotNone(await scans.save(row["id"], row["owner_token"], report))
         self.assertEqual((await scans.get(row["id"]))["report"]["kind"], "sql_error_probe")
+
+    async def test_review_is_revision_bound_and_does_not_mutate_observed_report(self):
+        await self.store.enqueue("scan-1", "a" * 64, "site_scan", {**fixtures.payload(0), "scan": {}})
+        row = await self.store.claim()
+        scans = ScanStore(self.store.settings)
+        report = {"version": 1, "pages": [], "findings": [], "status": "partial"}
+        await scans.save(row["id"], row["owner_token"], report)
+        review = {"classification": "advisory", "review": {"summary": "Partial", "priorities": []}, "metadata": {}}
+        self.assertIsNone(await scans.save_review(row["id"], 2, review))
+        self.assertIsNotNone(await scans.save_review(row["id"], 1, review))
+        saved = await scans.get(row["id"])
+        self.assertEqual(saved["report"], report)
+        self.assertEqual(saved["review_report_revision"], 1)
+        await scans.save(row["id"], row["owner_token"], report)
+        self.assertIsNone(await scans.save_review(row["id"], 1, review))
+        self.assertEqual((await scans.get(row["id"]))["revision"], 2)

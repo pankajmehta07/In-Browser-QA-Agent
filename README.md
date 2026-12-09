@@ -6,6 +6,11 @@ This project is being developed as a Fusemachines AI Fellowship capstone project
 
 ## Backend Integration Status
 
+The develop-based [draft integration stack](docs/develop-integration-status.md)
+tracks delivered slices and remaining work. Opt-in [Site Analysis setup and
+verification boundaries](docs/site-analysis-workspace.md) do not change the
+default backend or authorize production migrations.
+
 The shared repository currently contains both the Express dashboard API and a separate FastAPI service. The proposed [FastAPI integration contract](docs/fastapi-integration-contracts.md) describes how to extend `python-services/`, preserve existing Python features, migrate data safely, and connect the dashboard. It is a review proposal, not a completed runtime migration; this documentation does not change startup commands or deployment routing.
 
 The expanded demo's workflows, seed data, local-only login and verification
