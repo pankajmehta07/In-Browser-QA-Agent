@@ -22,13 +22,20 @@ export function fastapiGateway({ target, token = "" }) {
           || (request.headers.origin && request.headers.origin !== host.origin)
           || (request.headers["sec-fetch-site"] && !["same-origin", "none"].includes(request.headers["sec-fetch-site"]))) return fail(403, "Local same-origin requests only.");
       const path = request.url.slice(4);
-      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|site-analysis|page-agent|sessions\/status)(\/|\?|$)/.test(path)
+      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|site-analysis|page-agent|voice\/(configuration|transcribe)|sessions\/status)(\/|\?|$)/.test(path)
           || /%|\\|\.\./.test(path.split("?")[0])) return fail(404, "Unknown workspace endpoint.");
       if (!["GET", "POST", "PUT", "DELETE"].includes(request.method)) return fail(405, "Unsupported workspace method.");
-      if (["POST", "PUT"].includes(request.method) && !/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) return fail(415, "JSON requests only.");
+      const voiceUpload = path === '/voice/transcribe' && request.method === 'POST';
+      if (voiceUpload) {
+        const length = request.headers['content-length'] || '';
+        if (request.headers['x-voice-consent'] !== 'true') return fail(422, 'Audio transmission consent is required.');
+        if (!/^audio\/wav(?:;|$)/i.test(request.headers['content-type'] || '')) return fail(415, 'PCM WAV audio only.');
+        if (!/^\d+$/.test(length) || Number(length) < 44 || Number(length) > 1000000) return fail(413, 'Audio must be under 1 MB.');
+      } else if (["POST", "PUT"].includes(request.method) && !/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) return fail(415, "JSON requests only.");
       const headers = { "content-type": request.headers["content-type"] || "application/json" };
       if (request.headers["idempotency-key"]) headers["Idempotency-Key"] = request.headers["idempotency-key"];
       if (request.headers['expected-target']) headers['Expected-Target'] = request.headers['expected-target'];
+      if (voiceUpload) { headers['Content-Length'] = request.headers['content-length']; headers['X-Voice-Consent'] = 'true'; }
       if (token) headers.Authorization = `Bearer ${token}`;
       const proxy = http.request(new URL(path, upstream), { method: request.method, headers }, remote => {
         // Forward the API contract, never backend cookies, redirects or CORS headers.
@@ -39,7 +46,7 @@ export function fastapiGateway({ target, token = "" }) {
         response.writeHead(remote.statusCode, outputHeaders);
         remote.pipe(response);
       });
-      proxy.setTimeout(15000, () => proxy.destroy());
+      proxy.setTimeout(voiceUpload ? 45000 : 15000, () => proxy.destroy());
       proxy.on("error", () => { if (!response.headersSent) fail(502, "FastAPI is unavailable. Check the private backend and job status before retrying writes."); else response.destroy(); });
       request.on("aborted", () => proxy.destroy());
       request.pipe(proxy);

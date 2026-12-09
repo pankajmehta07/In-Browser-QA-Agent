@@ -68,6 +68,17 @@ class AiStorePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.scalar("SELECT budget_tokens FROM ai_daily_usage"), 60)
         self.assertEqual(await self.scalar("SELECT COUNT(*) FROM ai_requests"), 1)
 
+    async def test_voice_and_text_share_the_same_atomic_daily_allowance(self):
+        voice = await self.store.reserve('service', 'voice', 'whisper-large-v3-turbo', 2500, 3000)
+        with self.assertRaises(AiBudgetError):
+            await self.store.reserve('service', 'workflow', 'model', 501, 3000)
+        await self.store.settle(voice, status='succeeded', input_tokens=0, output_tokens=0,
+                              charged_tokens=2500, estimated=True)
+        await self.store.settle(voice, status='succeeded', input_tokens=0, output_tokens=0,
+                              charged_tokens=2500, estimated=True)
+        self.assertEqual(await self.scalar('SELECT budget_tokens FROM ai_daily_usage'), 2500)
+        self.assertEqual(await self.scalar('SELECT COUNT(*) FROM ai_response_cache'), 0)
+
     async def session_budget(self):
         identity, owner = uuid.uuid4(), uuid.uuid4()
         await self.connection.execute('''INSERT INTO background_jobs(id,scope,idempotency_key,request_hash,kind,payload,

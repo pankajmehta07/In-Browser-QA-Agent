@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-16 have implementations with the
+As of 2026-12-10, slices 1-17 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 17-24 below remain pending;
+Slices 18-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -33,6 +33,7 @@ the complete prototype has not been migrated or enabled in develop.
 | 13 | [#63](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/63) | slice 12 |
 | 14 | [#64](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/64) | slice 13 |
 | 15 | [#65](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/65) | slice 14 |
+| 16 | [#66](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/66) | slice 15 |
 
 Slice 16 adds selected-draft conversational feedback, optional explicitly confirmed
 goal updates, scoped message history, checkpointed proposals, and atomic revision
@@ -41,6 +42,15 @@ they do not execute browsers, reset budgets or revise published plans. The full
 backend run passed 462 tests, followed by four focused PostgreSQL refinement
 checks and 25 FastAPI dashboard/gateway checks. See
 [conversation refinement](conversation-refinement.md) for deployment and limits.
+
+Slice 17 adds opt-in voice-file transcription with explicit transmission consent,
+editable transcript previews, no automatic execution, bounded PCM-only audio,
+and shared daily accounting. File upload is supported; live microphone capture
+and compressed formats are not. The full local backend run passed 469 tests
+including isolated PostgreSQL and owned Chromium fixtures. All 26 FastAPI
+dashboard/gateway checks, both dashboard production builds and Compose validation
+passed. See [voice workflows](voice-workflows.md). All three CI jobs for slices
+15 and 16 passed. No live provider request, deployment or release gate is implied.
 
 Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
 records, initial/restoration/interaction action journals, zero-model legacy
