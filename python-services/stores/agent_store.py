@@ -73,7 +73,7 @@ class AgentStore(JobStore):
             raise JobConflict('Wait for discovery to stop before changing or using a draft.')
         connection.execute('SELECT id FROM agent_sessions WHERE scope=%s AND id=%s FOR UPDATE', (self.settings.scope, identity))
         row = self._load(connection, identity)
-        if not row or row['revision'] != revision or row['data'].get('operation') == 'trial':
+        if not row or row['revision'] != revision or row['data'].get('operation') in {'trial', 'adaptive'}:
             raise JobConflict('Drafts changed; reload before submitting this action.')
         entry = next((case for case in row['data']['cases'] if case['id'] == case_id), None)
         if not entry: raise JobConflict('Draft not found in the selected session.')
@@ -116,6 +116,24 @@ class AgentStore(JobStore):
                 WHERE s.scope=%s AND s.data->'trialOf'->>'sessionId'=%s ORDER BY j.created_at DESC LIMIT 50''',
                 (self.settings.scope, str(identity))).fetchall()
         return await self._transaction(read)
+
+    async def adaptive(self, identity, case_id, revision, key, target, authorization):
+        from core.adaptive_policy import Authorization, intent_from_draft
+        from core.agent_sessions import CreateSession, initial_session
+        scope = Authorization.model_validate(authorization).approve(target)
+        if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', key): raise JobConflict('Provide a bounded Idempotency-Key.')
+        def admit(connection):
+            job, row, entry = self._reviewed(connection, identity, case_id, revision)
+            if job['payload']['target'] != target: raise JobConflict('The operator target changed.')
+            try: intent = intent_from_draft(entry['draft'], row['data']['graph'])
+            except ValueError as error: raise JobConflict(str(error)) from None
+            data = initial_session(CreateSession(goal=row['data']['goal'], confirmPageRead=True), target)
+            data.update(operation='adaptive', stage='runtime', graph=copy.deepcopy(row['data']['graph']),
+                authorization=scope.model_dump(), testIntent=intent, intentDigest=digest(intent), options=row['data']['options'],
+                cases=[copy.deepcopy(entry)], trialOf={'sessionId': str(identity), 'caseId': case_id, 'revision': revision})
+            data['request'] = {'operation': 'adaptive', **data['trialOf'], 'authorization': scope.model_dump(), 'intentDigest': data['intentDigest']}
+            return self._admit(connection, key, data, target)
+        return await self._transaction(admit)
 
     async def publish(self, identity, case_id, revision, target):
         from core.agent_drafts import compile_case
@@ -200,7 +218,7 @@ class AgentStore(JobStore):
             if not job or job['kind'] != 'page_agent': return None
             row = self._load(connection, identity)
             data = row['data']
-            if data.get('operation') == 'trial':
+            if data.get('operation') in {'trial', 'adaptive'}:
                 raise JobConflict('Trials cannot replay after interruption. Inspect the evidence before starting a new confirmed experiment.')
             if job['status'] not in {'interrupted', 'failed', 'completed'} or data['status'] == 'completed' or data['resumes'] >= 3:
                 raise JobConflict('Only partial sessions can resume, at most three times.')

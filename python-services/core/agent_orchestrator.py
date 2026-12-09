@@ -260,6 +260,9 @@ class Orchestrator:
         if self.data.get('operation') == 'trial':
             from core.agent_trial import run_trial
             return await run_trial(self)
+        if self.data.get('operation') == 'adaptive':
+            from core.adaptive_runtime import run_adaptive
+            return await run_adaptive(self)
         try:
             remaining = self.row['expires_at'].timestamp() - datetime.now(timezone.utc).timestamp()
             if remaining <= 0: raise ExplorationLimit('time_limit')
