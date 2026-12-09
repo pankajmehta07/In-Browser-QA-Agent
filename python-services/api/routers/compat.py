@@ -20,6 +20,7 @@ from api.run_screenshots import read_screenshot, ScreenshotConfigurationError, S
 from api.instruction_preview import preview_instruction
 from core.saved_suite import execute_selected_suite
 from core.ai_service import AiError
+from core.target_sessions import SessionError
 from core.saved_plan import (
     PlanPersistenceError, SavedPlanNotFound, _origin,
     execute_prepared_plan, prepare_saved_plan,
@@ -49,7 +50,7 @@ class CompatibilityRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError:
                 return JSONResponse(status_code=422, content={"status": "failed", "errorMessage": "Invalid request. Check IDs, required fields, variant, reruns and optional plan."})
-            except AiError:
+            except (AiError, SessionError):
                 raise
             except HTTPException as exc:
                 return JSONResponse(status_code=exc.status_code, content={"status": "failed", "errorMessage": exc.detail})
@@ -92,6 +93,7 @@ class InstructionPreviewRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=10000)
     confirmPageRead: bool = Field(strict=True)
     allowAI: bool = Field(strict=True)
+    useSavedSession: bool = Field(default=False, strict=True)
 
     @field_validator("instruction")
     @classmethod
@@ -114,7 +116,7 @@ async def instruction_preview(body: InstructionPreviewRequest):
         raise HTTPException(status_code=403, detail="Instruction preview is disabled")
     if rule_plan(body.instruction) is None and not os.getenv("GROQ_API_KEY", "").strip():
         raise HTTPException(status_code=503, detail="AI planning provider is not configured")
-    return await preview_instruction(body.instruction)
+    return await preview_instruction(body.instruction, use_saved_session=body.useSavedSession)
 
 
 class DashboardApprovalRequest(BaseModel):

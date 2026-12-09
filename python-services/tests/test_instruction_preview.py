@@ -105,6 +105,17 @@ class InstructionPreviewTests(TestCase):
         self.ai.assert_not_awaited()
         self.save.assert_not_awaited()
 
+    def test_saved_session_preview_loads_only_the_server_target_state(self):
+        state = {"cookies": [], "origins": []}
+        self.page.url = "https://staging.example/login"
+        self.extract.return_value.url = self.page.url
+        with patch.dict(os.environ, {"TARGET_APP_URL": self.page.url}), patch("api.instruction_preview.load_session", new_callable=AsyncMock, return_value=state) as load:
+            response = self.client.post(self.path, json={**self.body, "useSavedSession": True})
+        self.assertEqual(response.status_code, 200)
+        load.assert_awaited_once_with(self.page.url)
+        self.assertEqual(self.launch.await_args.kwargs["storage_state"], state)
+        self.assertEqual(self.launch.await_args.kwargs["allowed_origin"], "https://staging.example")
+
     def test_provider_failure_is_sanitized_and_browser_is_closed(self):
         self.ai.side_effect = RuntimeError("private provider API key")
         response = self.client.post(self.path, json=self.body)

@@ -124,6 +124,10 @@ This PR does not add sessions, durable clarification conversations, active probe
 dashboard wiring, automatic save/run, database migrations or runtime cutover.
 The native `/instructions/run` helper and existing version-one plans stay intact.
 
+PR 7 adds opt-in `useSavedSession: true` to this request and encrypted login reuse.
+See [secure target sessions](secure-target-sessions.md), including its global
+operator bearer gate and stricter authenticated browser request policy.
+
 ## Verification
 
 ```powershell

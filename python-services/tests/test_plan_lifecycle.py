@@ -121,6 +121,19 @@ class LifecycleTests(IsolatedAsyncioTestCase):
             await execute_prepared_plan(definition(name="Rudra", configuration={"use_saved_session": True}), TARGET)
         self.launch.assert_not_awaited()
 
+    async def test_authenticated_repeats_reload_state_without_persisting_it_in_history(self):
+        secret = {"cookies": [], "origins": [{"origin": TARGET.rstrip("/"),
+            "localStorage": [{"name": "auth", "value": "private-session-secret"}]}]}
+        with patch("core.saved_plan.load_session", new_callable=AsyncMock, return_value=secret) as load:
+            report = await execute_prepared_plan(definition(name="Rudra", reruns=2,
+                configuration={"use_saved_session": True}), TARGET)
+        self.assertEqual(load.await_count, 3)
+        self.assertEqual(self.launch.await_args.kwargs["storage_state"], secret)
+        self.assertEqual(self.launch.await_args.kwargs["allowed_origin"], TARGET.rstrip("/"))
+        self.assertTrue(self.navigate.await_args.kwargs["private"])
+        self.assertNotIn("private-session-secret", str(report))
+        self.assertNotIn("private-session-secret", str(self.save.await_args))
+
     async def test_saved_target_can_select_a_path_but_cannot_change_approved_origin(self):
         report = await execute_prepared_plan(definition(name="Rudra", configuration={"target_url": TARGET + "projects"}), TARGET)
         self.assertEqual(report["target_url"], TARGET + "projects")

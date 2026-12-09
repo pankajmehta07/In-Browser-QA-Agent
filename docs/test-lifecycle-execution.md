@@ -23,9 +23,11 @@ on port 5173. Other targets must use the original variant. These checks are
 not a complete network/redirect/subresource sandbox; target-policy work remains
 separate.
 
-Saved-session execution depends on PR 7. A definition requesting
-`use_saved_session: true` fails preflight instead of silently running without
-authentication. Each current iteration starts with fresh browser storage.
+PR 7 adds [secure target sessions](secure-target-sessions.md). A definition
+requesting `use_saved_session: true` now loads encrypted, origin-scoped state
+after explicit operator configuration; disabled/missing/expired state fails
+preflight instead of silently running without authentication. Each iteration
+still uses a fresh browser context; authenticated repeats reload saved state.
 
 ## Variables and record names
 

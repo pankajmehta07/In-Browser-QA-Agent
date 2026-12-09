@@ -10,19 +10,23 @@ from fastapi import HTTPException
 from core import browser
 from core.ai_service import AiError
 from core.saved_plan import _origin
+from core.target_sessions import load_session, canonical_origin
 from extractors import accessibility
 from parser.workflow import plan_workflow
 
 
-async def preview_instruction(instruction):
+async def preview_instruction(instruction, *, use_saved_session=False):
     target = os.getenv("TARGET_APP_URL", "http://127.0.0.1:5173/")
     try:
         origin = _origin(target)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail="Review the server-configured target before previewing") from exc
-    session = await browser.launch_browser(headless=True)
+    options = {}
+    if use_saved_session:
+        options = {"storage_state": await load_session(target), "allowed_origin": canonical_origin(target)}
+    session = await browser.launch_browser(headless=True, **options)
     try:
-        if not await browser.navigate_to(session.page, target) or _origin(session.page.url) != origin:
+        if not await browser.navigate_to(session.page, target, **({"private": True} if use_saved_session else {})) or _origin(session.page.url) != origin:
             raise HTTPException(status_code=409, detail="The configured page could not be inspected within its origin")
         snapshot = await accessibility.extract_accessibility_tree(session.page)
         if snapshot is None:

@@ -99,7 +99,8 @@ def stop_xvfb(process: subprocess.Popen):
         log_warning(f"Error stopping Xvfb: {error}")
 
 
-async def launch_browser(headless: bool = True, *, slow_mo: int = 0) -> BrowserSession:
+async def launch_browser(headless: bool = True, *, slow_mo: int = 0,
+                         storage_state: dict | None = None, allowed_origin: str | None = None) -> BrowserSession:
     """
     Launch a Chromium browser and open a blank page.
     Returns a BrowserSession — caller is responsible for closing it.
@@ -108,6 +109,11 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0) -> BrowserS
     browser_environment = None
     if type(slow_mo) is not int or not 0 <= slow_mo <= 2000:
         raise ValueError("slow_mo must be an integer from 0 to 2000 milliseconds")
+    if storage_state is not None:
+        from core.target_sessions import canonical_origin, validate_state, SessionError
+        if allowed_origin is None or canonical_origin(allowed_origin) != allowed_origin:
+            raise SessionError("Authenticated browser state requires its exact approved origin.")
+        storage_state = validate_state(storage_state, allowed_origin)
 
     if not headless and sys.platform.startswith("linux"):
         # check if a display is already available
@@ -129,7 +135,33 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0) -> BrowserS
             args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
                   "--disable-blink-features=AutomationControlled"],
         )
-        page = await browser.new_page()
+        if storage_state is None:
+            page = await browser.new_page()
+        else:
+            context = await browser.new_context(storage_state=storage_state, service_workers="block", accept_downloads=False)
+            async def scoped_request(route):
+                try:
+                    permitted = canonical_origin(route.request.url) == allowed_origin
+                except ValueError:
+                    permitted = False
+                if permitted:
+                    try:
+                        # continue_ may follow redirects without another route check.
+                        # Never forward authenticated requests through a redirect.
+                        response = await route.fetch(max_redirects=0, max_retries=0, timeout=10000)
+                        if 300 <= response.status < 400 and response.status != 304:
+                            await route.abort("blockedbyclient")
+                        else:
+                            await route.fulfill(response=response)
+                    except Exception:
+                        await route.abort("blockedbyclient")
+                else:
+                    await route.abort("blockedbyclient")
+            await context.route("**/*", scoped_request)
+            async def blocked_socket(socket):
+                await socket.close(code=1008, reason="Authenticated sessions do not permit WebSockets")
+            await context.route_web_socket("**/*", blocked_socket)
+            page = await context.new_page()
         await page.add_init_script(_STEALTH_INIT_SCRIPT)
     except BaseException:
         if playwright is not None:
@@ -146,12 +178,12 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0) -> BrowserS
     return BrowserSession(playwright=playwright, browser=browser, page=page, xvfb_process=xvfb_process,)
 
 
-async def navigate_to(page: Page, url: str, timeout_ms: int = 30000) -> bool:
+async def navigate_to(page: Page, url: str, timeout_ms: int = 30000, *, private: bool = False) -> bool:
     """
     Navigate to a URL and wait for the document to become available.
     Returns True on success, False on failure.
     """
-    log_info(f"Navigating to: {url}")
+    log_info("Navigating to the authorized authenticated target." if private else f"Navigating to: {url}")
 
     try:
         await page.goto(url, wait_until="commit", timeout=timeout_ms)
@@ -168,13 +200,16 @@ async def navigate_to(page: Page, url: str, timeout_ms: int = 30000) -> bool:
         current_url = page.url
         title = await page.title()
 
-        log_success(f"Page loaded — Title: '{title}'")
-        log_success(f"Final URL: {current_url}")
+        if private:
+            log_success("Authenticated target document loaded; title and URL omitted.")
+        else:
+            log_success(f"Page loaded — Title: '{title}'")
+            log_success(f"Final URL: {current_url}")
 
         return True
 
     except Exception as error:
-        log_error(f"Navigation failed: {error}")
+        log_error("Authenticated target navigation failed." if private else f"Navigation failed: {error}")
         return False
 
 

@@ -2,8 +2,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from api.routers import health, tests, runs, approvals, instructions, audit, compat, ai
+from api.routers import health, tests, runs, approvals, instructions, audit, compat, ai, sessions
 from core.ai_service import AiError
+from core.target_sessions import SessionError
 from stores.db import get_pool, close_pool
 from utils.logger import log_info, log_success
 
@@ -36,4 +37,7 @@ app.include_router(instructions.router)
 app.include_router(audit.router)
 app.include_router(compat.router)
 app.include_router(ai.router)
+app.include_router(sessions.router)
+app.middleware("http")(sessions.operator_gate)
 app.add_exception_handler(AiError, ai.ai_error_response)
+app.add_exception_handler(SessionError, sessions.session_error_response)

@@ -15,10 +15,12 @@ were not replaced. This document reports implementation, not remote PR status.
 | 4 | `feature/demo-workflow-parity` | Expanded browser-local Projects, Tasks/due dates, Users, Settings, Profile and Playground; retained Billing; DOM variants, native dialogs, responsive fixes and isolated browser regressions. |
 | 5 | `feature/shared-ai-service` | Shared Groq configuration, atomic PostgreSQL budgets/usage, expiring validated cache, safe diagnostics, migration 0005 and mocked-provider/database coverage. Existing AI call paths integrated; workflow expansion stays in PR 6. |
 | 6 | `feature/workflow-planning` | All-or-nothing explicit-command rules, shared-LLM version-two workflow fallback, parser provenance, compact control contracts/options and current-state grounding with focused clarification. No execution or dashboard cutover. |
+| 7 | `feature/secure-target-sessions` | Encrypted origin-scoped target sessions/credential references, explicit operator capture, protected status/revocation, authenticated preview/execution and strict request boundaries. Migration 0006; no hosted/team auth or dashboard cutover. |
 
 PR publication/merge is separate from implementation. Branch 2 is stacked on
 branch 1; branch 3 is stacked on branch 2; branch 4 is stacked on branch 3;
-branch 5 is stacked on branch 4; branch 6 is stacked on branch 5.
+branch 5 is stacked on branch 4; branch 6 is stacked on branch 5;
+branch 7 is stacked on branch 6.
 Review each against its immediate dependency and merge in order, retargeting
 to `develop` only after dependencies
 land and the resulting diff is reviewed. Do not force-push or overwrite develop.
@@ -57,11 +59,18 @@ fixture explicitly. The existing Starlette/httpx warning remains non-failing.
 See [workflow preview](dashboard-instruction-preview.md) for grammar, provenance,
 current-state limits and deferred discovery/session work.
 
+PR 7 verification passed all 311 Python tests with isolated PostgreSQL 18 and
+Chromium enabled, three Node parser tests, both frontend builds and a Compose
+configuration check with a non-secret placeholder. No live credentials/provider
+or external writes were used. See [secure target sessions](secure-target-sessions.md)
+for migration 0006, operator setup, expiry/revocation, API gating and strict
+redirect/WebSocket limitations. Manual headed login, deployed TLS/proxy access
+and combined Docker runtime acceptance remain unverified.
+
 ## Remaining implementation, in agreed order
 
 | Order | Work |
 | --- | --- |
-| 7 | Encrypted origin-scoped browser sessions, credential references and target policy. |
 | 8 | Durable jobs, progress, cancellation, idempotency and restart handling. |
 | 9 | Core dashboard wiring to FastAPI, including library operations and metrics. |
 | 10 | Persisted bounded multi-page passive site analysis. |
@@ -80,8 +89,8 @@ current-state limits and deferred discovery/session work.
 ## Current runtime boundary
 
 The shared dashboard still uses Express. Saved-plan endpoints now apply target
-paths, variables, and repeats, but saved-session execution is explicitly blocked
-until PR 7. Version-two plans can be saved and explicitly run through the
+paths, variables, and repeats. PR 7 adds opt-in encrypted saved-session execution
+and operator access controls; it remains disabled by default. Version-two plans can be saved and explicitly run through the
 existing opt-in saved-plan endpoints; instruction preview now produces review-only
 version-two drafts through rules or shared AI. The native `/instructions/run`
 helper retains its five-action version-one contract. No production database migrations, live provider tests or

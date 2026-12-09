@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from core.browser import close_browser, launch_browser, navigate_to
 from core.run_evidence import capture_screenshot
+from core.target_sessions import load_session, canonical_origin
 from core.control_actions import run_control_step
 from core.plan_lifecycle import bind_plan, execution_options, plan_settings, origin as _origin, ExecutionPreflightError
 from parser.models import ParsedStep
@@ -145,13 +146,20 @@ async def execute_saved_plan(test_id, revision, url):
 async def execute_prepared_plan(prepared: PreparedPlan, url):
     """Execute a previously validated snapshot; internal callers must authorize it."""
     options = execution_options(prepared, url)
+    if options.configuration.use_saved_session:
+        await load_session(options.target_url)
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
     runs = []
     for number in range(1, options.count + 1):
         bound, bindings = bind_plan(prepared.plan, options.configuration.variables)
         try:
-            result = await _execute_iteration(bound, options)
+            if options.configuration.use_saved_session:
+                # Reload for every repeat so a revoked/expired session is not reused.
+                state = await load_session(options.target_url)
+                result = await _execute_iteration(bound, options, authenticated_state=state)
+            else:
+                result = await _execute_iteration(bound, options)
         except Exception as exc:
             raise PlanExecutionInterrupted(runs, options.count) from exc
         result.update(runNumber=number, execution_bindings=bindings)
@@ -183,13 +191,14 @@ async def execute_prepared_plan(prepared: PreparedPlan, url):
     return {**result, "saved_run_id": str(saved["id"])}
 
 
-async def _execute_iteration(plan, options):
+async def _execute_iteration(plan, options, *, authenticated_state=None):
     origin, url = options.expected_origin, options.target_url
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
-    session = await launch_browser(headless=options.headless, slow_mo=options.slow_mo)
+    private_options = {"storage_state": authenticated_state, "allowed_origin": canonical_origin(url)} if authenticated_state is not None else {}
+    session = await launch_browser(headless=options.headless, slow_mo=options.slow_mo, **private_options)
     try:
-        if await navigate_to(session.page, url) and _origin(session.page.url) == origin:
+        if await navigate_to(session.page, url, **({"private": True} if authenticated_state is not None else {})) and _origin(session.page.url) == origin:
             result = await execute_plan(session.page, plan, expected_origin=origin)
         else:
             result = {"status": "failed", "steps": [], "phases": {}, "duration_ms": 0,

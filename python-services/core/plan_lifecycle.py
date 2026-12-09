@@ -62,8 +62,6 @@ def plan_settings(snapshot, plan):
         config = TestConfiguration.model_validate(snapshot.get("configuration", {}))
     except ValidationError as exc:
         raise ExecutionPreflightError("Review the saved test configuration before execution") from exc
-    if config.use_saved_session:
-        raise ExecutionPreflightError("Saved-session execution requires the secure session integration; no browser was started")
     bind_plan(plan, config.variables, preview=True)
     return config
 
