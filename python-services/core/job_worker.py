@@ -16,6 +16,7 @@ from parser.test_plan import TestPlan
 from stores.job_store import JobStore
 from stores.scan_store import ScanStore
 from core.site_scan import ScanOptions, run_scan
+from core.active_probe import ProbeOptions, run_probe
 from stores.db import close_pool
 
 
@@ -51,7 +52,7 @@ class Worker:
             raise JobError("The operator target or job contract changed. Review before submitting a new job.")
         checkpoint = copy.deepcopy(row["checkpoint"])
         checkpoint.setdefault("events", [])
-        if row["kind"] == "site_scan":
+        if row["kind"] in {"site_scan", "site_probe"}:
             scans = ScanStore(self.store.settings)
             async def save_scan(report):
                 if not await scans.save(row["id"], row["owner_token"], report):
@@ -59,8 +60,11 @@ class Worker:
             async def scan_progress(value):
                 checkpoint.update(value)
                 await self._save_checkpoint(row, checkpoint)
-            report = await run_scan(target, ScanOptions.model_validate(payload["scan"]), save_scan, scan_progress)
-            return {"operation": "site_scan", "scan_id": str(row["id"]), "status": report["status"], "safe_to_retry": False}
+            if row["kind"] == "site_probe":
+                report = await run_probe(target, ProbeOptions.model_validate(payload["probe"]), save_scan, scan_progress)
+            else:
+                report = await run_scan(target, ScanOptions.model_validate(payload["scan"]), save_scan, scan_progress)
+            return {"operation": row["kind"], "scan_id": str(row["id"]), "status": report["status"], "safe_to_retry": False}
         if row["kind"] == "workflow_preview":
             if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
                 raise JobError("Instruction preview is disabled.")

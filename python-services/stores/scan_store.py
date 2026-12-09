@@ -14,7 +14,7 @@ class ScanStore(JobStore):
             raise JobStorageError("Scan evidence exceeds its version or storage limit.")
         def operation(connection):
             job = connection.execute("""SELECT id FROM background_jobs WHERE id=%s AND scope=%s
-                AND owner_token=%s AND kind='site_scan' AND status='running' AND NOT cancel_requested
+                AND owner_token=%s AND kind IN ('site_scan','site_probe') AND status='running' AND NOT cancel_requested
                 AND lease_until>NOW() FOR UPDATE""", (identity, self.settings.scope, owner)).fetchone()
             if job is None:
                 return None

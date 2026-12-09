@@ -13,6 +13,7 @@ from core.saved_plan import prepare_saved_plan
 from core.saved_suite import SuiteSelection
 from core.plan_lifecycle import execution_options, origin
 from core.site_scan import ScanOptions, ScanPolicy
+from core.active_probe import ProbeOptions
 
 
 class JobError(ValueError):
@@ -50,7 +51,7 @@ class JobSettings:
 
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["run", "suite", "workflow_preview", "site_scan"]
+    kind: Literal["run", "suite", "workflow_preview", "site_scan", "site_probe"]
     tests: list[SuiteSelection] = Field(default_factory=list, max_length=10)
     instruction: str | None = Field(default=None, max_length=10000)
     confirm_execution: bool = False
@@ -58,10 +59,16 @@ class JobRequest(BaseModel):
     allow_ai: bool = False
     use_saved_session: bool = False
     scan: ScanOptions | None = None
+    probe: ProbeOptions | None = None
 
     @model_validator(mode="after")
     def consistent_request(self):
-        if self.kind == "site_scan":
+        if self.kind == "site_probe":
+            if self.probe is None or self.scan is not None or self.tests or self.confirm_execution or self.allow_ai or self.use_saved_session or self.instruction is not None or not self.confirm_page_read:
+                raise ValueError("A probe requires explicit scoped authorization and page-read consent without write or provider access")
+        elif self.probe is not None:
+            raise ValueError("Probe configuration belongs only to site probes")
+        elif self.kind == "site_scan":
             if self.tests or self.confirm_execution or self.allow_ai or self.use_saved_session or self.instruction is not None or not self.confirm_page_read:
                 raise ValueError("Passive scan requires page-read consent only; no credentials, provider or write access")
         elif self.scan is not None:
@@ -81,6 +88,8 @@ def request_hash(body, target):
     request = body.model_dump(mode="json")
     if request.get("scan") is None:
         request.pop("scan", None)  # Keep persisted v1 idempotency hashes unchanged.
+    if request.get("probe") is None:
+        request.pop("probe", None)
     value = {"version": 1, "request": request, "target": target}
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -95,7 +104,10 @@ async def submit(store, body, key, target):
         if previous["request_hash"] != digest:
             raise JobConflict("This idempotency key belongs to a different request. Review before creating a new job.")
         return previous
-    if body.kind == "site_scan":
+    if body.kind == "site_probe":
+        body.probe.policy(target)
+        units = []
+    elif body.kind == "site_scan":
         ScanPolicy.from_env(target)
         units = []
     elif body.kind == "workflow_preview":
@@ -114,6 +126,8 @@ async def submit(store, body, key, target):
                "instruction": body.instruction, "use_saved_session": body.use_saved_session}
     if body.kind == "site_scan":
         payload["scan"] = (body.scan or ScanOptions()).model_dump()
+    if body.kind == "site_probe":
+        payload["probe"] = body.probe.model_dump()
     if len(json.dumps(payload, allow_nan=False).encode()) > 1048576:
         raise JobError("Pinned job data exceeds 1 MiB; reduce the suite or test configuration.")
     return await store.enqueue(key, digest, body.kind, payload)

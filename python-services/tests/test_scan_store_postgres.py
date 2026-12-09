@@ -40,3 +40,11 @@ class ScanStorePostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.store.cancel(row["id"])
         self.assertIsNone(await scans.save(row["id"], row["owner_token"], report))
         self.assertEqual((await scans.get(row["id"]))["revision"], 1)
+
+    async def test_authorized_probe_results_share_fenced_storage_without_changing_old_scans(self):
+        await self.store.enqueue("probe-1", "a" * 64, "site_probe", {**fixtures.payload(0), "probe": {}})
+        row = await self.store.claim()
+        scans = ScanStore(self.store.settings)
+        report = {"version": 1, "kind": "sql_error_probe", "pages": [], "findings": [], "status": "partial"}
+        self.assertIsNotNone(await scans.save(row["id"], row["owner_token"], report))
+        self.assertEqual((await scans.get(row["id"]))["report"]["kind"], "sql_error_probe")
