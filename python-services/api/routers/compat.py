@@ -172,7 +172,7 @@ async def remove_approval(approval_id: UUID):
 async def database_ready():
     pool = await get_pool()
     async with pool.connection() as connection:
-        cursor = await connection.execute("SELECT 1 FROM public.schema_migrations WHERE version = 3")
+        cursor = await connection.execute("SELECT 1 FROM public.schema_migrations WHERE version = 4")
         return await cursor.fetchone() is not None
 
 

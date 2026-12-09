@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from core.browser import close_browser, launch_browser, navigate_to
 from core.run_evidence import capture_screenshot
+from core.control_actions import run_control_step
 from parser.models import ParsedStep
 from parser.step_runner import run_steps
 from parser.test_plan import TestPlan
@@ -57,11 +58,23 @@ async def execute_plan(page, plan: TestPlan, *, expected_origin=None):
             try:
                 if expected_origin is not None and _origin(page.url) != expected_origin:
                     raise ValueError("The page left the configured origin; no further action was performed")
-                result, cause = await run_steps(page, [ParsedStep(step.action, step.target, step.value)])
-                if not result.steps:
+                # Stored v1 goto means a heading check, not CLI navigation.
+                if plan.schema_version == 2 or step.action == "goto":
+                    control_result = await run_control_step(page, step, expected_origin=expected_origin or _origin(page.url))
+                    entry.update(asdict(control_result))
+                    if control_result.status == "failed" and root_cause is None:
+                        root_cause = {"title": "Browser step failed", "summary": f'The browser could not complete {step.action} on "{step.target}".',
+                                      "likelyCause": control_result.error,
+                                      "recommendation": "Review the observed control, its available options and prerequisite state.",
+                                      "evidence": control_result.error}
+                    result, cause = None, None
+                else:
+                    result, cause = await run_steps(page, [ParsedStep(step.action, step.target, step.value)])
+                if result is not None and not result.steps:
                     raise RuntimeError("The step runner returned no result")
-                entry.update(asdict(result.steps[0]))
-                if result.status == "failed" and root_cause is None and cause:
+                if result is not None:
+                    entry.update(asdict(result.steps[0]))
+                if result is not None and result.status == "failed" and root_cause is None and cause:
                     root_cause = {"title": cause.title, "summary": cause.summary,
                                   "likelyCause": cause.likely_cause, "recommendation": cause.recommendation,
                                   "evidence": cause.evidence}

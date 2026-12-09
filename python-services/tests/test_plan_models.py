@@ -18,7 +18,7 @@ class PlanValidationTests(unittest.TestCase):
 
     def test_rejects_unsupported_version_action_and_extra_fields(self):
         for payload in [
-            {"schema_version": 2, "steps": [{"action": "click", "target": "Save"}]},
+            {"schema_version": 9, "steps": [{"action": "click", "target": "Save"}]},
             {"schema_version": True, "steps": [{"action": "click", "target": "Save"}]},
             {"schema_version": 1, "steps": [{"action": "execute_js", "target": "body"}]},
             {"schema_version": 1, "steps": [{"action": "click", "target": "Save", "script": "x"}]},
