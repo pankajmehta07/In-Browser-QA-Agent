@@ -11,8 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-8 are implemented and published as drafts. No PR
-has been merged by this integration work. Slices 9-24 below remain pending;
+As of 2026-12-09, slices 1-11 are implemented and published as drafts with the
+capability boundaries below. No PR has been merged by this integration work.
+Slices 12-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -25,15 +26,30 @@ the complete prototype has not been migrated or enabled in develop.
 | 6 | [#56](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/56) | slice 5 |
 | 7 | [#57](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/57) | slice 6 |
 | 8 | [#58](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/58) | slice 7 |
+| 9 | [#59](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/59) | slice 8 |
+| 10 | [#60](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/60) | slice 9 |
+| 11 | [#61](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/61) | slice 10 |
 
-Current cumulative local verification at slice 8: 355 Python tests with real
-Chromium and isolated PostgreSQL 18, 12 FastAPI dashboard/gateway checks, 11
+Current cumulative local verification at slice 11: 413 Python tests with real
+Chromium and isolated PostgreSQL 18, 17 FastAPI dashboard/gateway checks, 11
 existing dashboard save/delete checks, 7 API contract checks, 6 Express/server
 checks, and 25 demo browser checks passed. Both production builds and Compose
 configuration validation passed. Desktop/mobile captures were inspected.
+The opt-in FastAPI dashboard build and 20 additional native CLI/router regression
+checks also passed. Browser fixtures block third-party traffic and serialize
+dashboard files; legacy fixtures explicitly select the Express backend.
 Provider calls and dashboard API responses in UI tests were mocked. These
 results do not establish deployed-worker acceptance or unfamiliar-site accuracy.
 CI now installs Chromium before browser tests and checks stacked PR bases.
+
+Slices 9-11 add bounded unauthenticated passive observations, persisted partial
+evidence, a separately authorized exact-endpoint GET error probe, scoped
+one-rule passive rechecks, optional advisory review and text-only XLSX export.
+They do not implement arbitrary active probes, login testing, form submissions,
+full accessibility conformance, or general Page Agent discovery. Reviews never
+decide pass/fail or confirm business requirements. Old/query-sensitive evidence
+does not gain implicit recheck eligibility. See the
+[Site Analysis workspace guide](site-analysis-workspace.md) for setup and limits.
 
 The older [feature parity log](feature-parity-progress.md) is historical; its
 feature-branch numbers, baseline, and test counts are not this stack's status.
