@@ -2,7 +2,7 @@ name: Project CI
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, 'integration/**']
   push:
     branches: [develop, main]
   workflow_dispatch:
@@ -26,10 +26,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npm test
       - run: npm run build -w apps/dashboard
       - run: npm run build -w apps/target-app
-      - run: npx playwright install --with-deps chromium
       - run: npm run test:requests -w apps/dashboard
       - run: npm run test:api -w apps/dashboard
 
