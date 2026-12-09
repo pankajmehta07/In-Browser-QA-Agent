@@ -55,6 +55,9 @@ jobs:
       - run: python -X utf8 -m unittest discover -s python-services/tests -p test_saved_plan_browser.py -v
         env:
           RUN_PLAN_BROWSER_TESTS: "1"
+      - run: python -X utf8 -m unittest discover -s python-services/tests -p test_control_actions.py -v
+        env:
+          RUN_PLAN_BROWSER_TESTS: "1"
 
   migrations:
     name: PostgreSQL migration integration

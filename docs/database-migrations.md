@@ -16,6 +16,8 @@ The actual import writer and execution cutover remain separate work.
   replacing existing tests or runs. See the versioned-plan API documentation above.
 - `0003_test_configuration.sql` adds bounded application-validated configuration
   and includes its changes in revision snapshots. See [test configuration](test-configuration.md).
+- `0004_control_plan_version.sql` allows version-two control plans while retaining
+  version-one behavior. See [browser action parity](browser-action-parity.md).
 - `public.schema_migrations` records each version, filename, SHA-256 checksum and
   application time. Checksums normalize CRLF/LF for Windows/Linux checkouts.
 - Applied SQL files are immutable. Add a higher numbered migration for changes.
