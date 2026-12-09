@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from core.browser import close_browser, launch_browser, navigate_to
 from core.run_evidence import capture_screenshot
+from core.job_control import checkpoint, execution_job
 from core.target_sessions import load_session, canonical_origin
 from core.control_actions import run_control_step
 from core.plan_lifecycle import bind_plan, execution_options, plan_settings, origin as _origin, ExecutionPreflightError
@@ -54,6 +55,7 @@ async def execute_plan(page, plan: TestPlan, *, expected_origin=None):
             info["status"] = "skipped"
             continue
         for number, step in enumerate(configured, 1):
+            await checkpoint(phase=phase, step=number, action=step.action)
             entry = {"phase": phase, "phase_step": number, "action": step.action,
                      "target": step.target, "status": "failed", "duration_ms": 0}
             try:
@@ -152,6 +154,7 @@ async def execute_prepared_plan(prepared: PreparedPlan, url):
     started = time.perf_counter()
     runs = []
     for number in range(1, options.count + 1):
+        await checkpoint(phase="repeat", repeat=number)
         bound, bindings = bind_plan(prepared.plan, options.configuration.variables)
         try:
             if options.configuration.use_saved_session:
@@ -179,6 +182,8 @@ async def execute_prepared_plan(prepared: PreparedPlan, url):
                   target_url=options.target_url, startedAt=started_at, finishedAt=datetime.now(timezone.utc).isoformat(),
                   duration_ms=int((time.perf_counter() - started) * 1000))
     healed = sum(bool(step.get("was_healed")) for run in runs for step in run["steps"])
+    if execution_job.get() is not None:
+        result["background_job"] = dict(execution_job.get())
     payload = {"status": status, "flaky": status == "flaky", "durationMs": result["duration_ms"], "runCount": options.count,
                "instruction": prepared.snapshot["instruction"], "variant": prepared.snapshot.get("variant", "original"),
                "healedCount": healed, "wasHealed": healed > 0, "result": result}

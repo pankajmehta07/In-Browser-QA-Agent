@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from core.saved_plan import PreparedPlan, execute_prepared_plan, prepare_saved_plan, PlanPersistenceError
 from parser.models import RunResult, StepExecutionResult
 from parser.test_plan import TestPlan
+from core.job_control import execution_job
 
 
 TARGET = "http://127.0.0.1:5173/"
@@ -60,6 +61,15 @@ class LifecycleTests(IsolatedAsyncioTestCase):
         self.assertEqual(report["execution_bindings"], {"project_name": "Rudra"})
         self.assertEqual(prepared.snapshot, original)
         self.assertEqual(report["definition_snapshot"], original)
+
+    async def test_background_job_link_is_saved_without_a_lease_token_or_browser_state(self):
+        token = execution_job.set({"id": "job-reference", "unit": 1})
+        try:
+            report = await execute_prepared_plan(definition(name="Rudra"), TARGET)
+        finally:
+            execution_job.reset(token)
+        self.assertEqual(report["background_job"], {"id": "job-reference", "unit": 1})
+        self.assertEqual(self.save.await_args.args[0]["result"]["background_job"], report["background_job"])
 
     async def test_generated_fixture_is_unique_per_repeat_and_shared_with_its_cleanup(self):
         prepared = definition(reruns=3, name="{{fixture_name}}")

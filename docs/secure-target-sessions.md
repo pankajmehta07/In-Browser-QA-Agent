@@ -76,6 +76,10 @@ token in frontend code; use an operator client or a trusted backend proxy. Prote
 database and service ports and use TLS rather than transmitting bearer headers
 over an exposed plain-HTTP endpoint.
 
+PR 8 also uses this operator token when `ENABLE_BACKGROUND_JOBS=true`, even if
+target sessions are off. See [background jobs](background-jobs.md) for its separate
+worker and explicit recovery/cancellation behavior.
+
 ## Set up a browser session
 
 Run from `D:\ML_Projects\In_Browser_QA_Agent-fuse-ui\python-services`, with the

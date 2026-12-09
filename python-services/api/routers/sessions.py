@@ -15,14 +15,15 @@ router = APIRouter(prefix="/sessions", tags=["operator target sessions"])
 
 
 async def operator_gate(request, call_next):
-    if os.getenv("ENABLE_TARGET_SESSIONS", "false").strip().lower() == "true" and request.url.path != "/health":
+    protected = any(os.getenv(flag, "false").strip().lower() == "true" for flag in ("ENABLE_TARGET_SESSIONS", "ENABLE_BACKGROUND_JOBS"))
+    if protected and request.url.path != "/health":
         token = os.getenv("SESSION_ADMIN_TOKEN", "")
         if len(token) < 32:
-            return JSONResponse(status_code=503, content={"errorMessage": "Configure a strong session operator token before enabling authenticated targets."})
+            return JSONResponse(status_code=503, content={"errorMessage": "Configure a strong SESSION_ADMIN_TOKEN before enabling target sessions or background jobs."})
         supplied = request.headers.get("authorization", "")
         if not secrets.compare_digest(supplied.encode(), ("Bearer " + token).encode()):
             return JSONResponse(status_code=401, headers={"WWW-Authenticate": "Bearer"},
-                                content={"errorMessage": "An operator bearer token is required while target sessions are enabled."})
+                                content={"errorMessage": "An operator bearer token is required while target sessions or background jobs are enabled."})
     return await call_next(request)
 
 
