@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-11 are implemented and published as drafts with the
+As of 2026-12-09, slices 1-12 are implemented with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 12-24 below remain pending;
+Slices 13-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
