@@ -41,6 +41,7 @@ def public_session(row, *, detail=True):
         'budgetTokens': row['budget_tokens'], 'explorerTokens': row['explorer_tokens'],
         'target': data['target'], 'caseCount': len(data['cases']), 'safeToReplay': False}
     result.update(operation=data.get('operation', 'discovery'), trialOf=data.get('trialOf'), trialResult=data.get('trialResult'))
+    result.update(refineOf=data.get('refineOf'), refinement=data.get('refinement'))
     if detail:
         result.update(cases=data['cases'], questions=data['questions'], usage=data['usage'],
             evidenceDiagnostics=data.get('evidenceDiagnostics', []),

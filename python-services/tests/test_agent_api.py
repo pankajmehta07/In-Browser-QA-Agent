@@ -83,3 +83,14 @@ class AgentApiTests(unittest.TestCase):
             self.assertEqual(self.client.post(root, headers=self.headers, json=invalid).status_code, 409)
             self.assertEqual(self.client.post(root, headers=self.headers, json=body).status_code, 202)
         self.store.adaptive.assert_awaited_once()
+
+    def test_feedback_requires_consent_and_never_executes_browser_steps(self):
+        self.store.refine = AsyncMock(return_value=self.row)
+        self.store.messages = AsyncMock(return_value=[])
+        root = f"/page-agent/{self.row['id']}/cases/case-one/refine"
+        body = {'confirm': True, 'expectedRevision': 1, 'message': 'Use stronger assertions.'}
+        self.assertEqual(self.client.post(root, headers=self.headers, json=body).status_code, 422)
+        self.store.refine.assert_not_awaited()
+        self.assertEqual(self.client.post(root, headers=self.headers, json={**body, 'allowAI': True}).status_code, 202)
+        self.store.refine.assert_awaited_once()
+        self.assertEqual(self.client.get(f"/page-agent/{self.row['id']}/messages", headers=self.headers).json(), [])

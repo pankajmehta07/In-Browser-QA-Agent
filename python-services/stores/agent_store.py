@@ -73,7 +73,7 @@ class AgentStore(JobStore):
             raise JobConflict('Wait for discovery to stop before changing or using a draft.')
         connection.execute('SELECT id FROM agent_sessions WHERE scope=%s AND id=%s FOR UPDATE', (self.settings.scope, identity))
         row = self._load(connection, identity)
-        if not row or row['revision'] != revision or row['data'].get('operation') in {'trial', 'adaptive'}:
+        if not row or row['revision'] != revision or row['data'].get('operation') in {'trial', 'adaptive', 'refinement'}:
             raise JobConflict('Drafts changed; reload before submitting this action.')
         entry = next((case for case in row['data']['cases'] if case['id'] == case_id), None)
         if not entry: raise JobConflict('Draft not found in the selected session.')
@@ -134,6 +134,85 @@ class AgentStore(JobStore):
             data['request'] = {'operation': 'adaptive', **data['trialOf'], 'authorization': scope.model_dump(), 'intentDigest': data['intentDigest']}
             return self._admit(connection, key, data, target)
         return await self._transaction(admit)
+
+    async def messages(self, identity):
+        def read(connection):
+            return connection.execute('''SELECT role,content,job_id,created_at FROM (
+                SELECT role,content,job_id,created_at FROM agent_messages WHERE scope=%s AND session_id=%s
+                ORDER BY created_at DESC LIMIT 24) recent ORDER BY created_at,role DESC''',
+                (self.settings.scope, identity)).fetchall()
+        return await self._transaction(read)
+
+    async def refine(self, identity, case_id, body, key, target):
+        from core.agent_sessions import CreateSession, initial_session
+        from core.agent_grounding import redacted
+        request = {'operation': 'refinement', 'sessionId': str(identity), 'caseId': case_id,
+            'revision': body.expectedRevision, 'messageDigest': digest(body.message),
+            'goalDigest': digest(body.goal), 'allowAI': True}
+        expected_hash = digest({'format': 'agent-session-v1', 'request': request, 'target': target})
+        if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', key): raise JobConflict('Provide a bounded Idempotency-Key.')
+        def admit(connection):
+            previous = connection.execute('SELECT id,request_hash FROM background_jobs WHERE scope=%s AND idempotency_key=%s',
+                                          (self.settings.scope, key)).fetchone()
+            if previous:
+                if previous['request_hash'] != expected_hash: raise JobConflict('This key belongs to different feedback.')
+                return self._load(connection, previous['id'])
+            job, row, entry = self._reviewed(connection, identity, case_id, body.expectedRevision)
+            if job['payload']['target'] != target: raise JobConflict('The operator target changed.')
+            if row['data'].get('operation') == 'refinement': raise JobConflict('Select an original conversation, not a refinement job.')
+            messages = connection.execute('''SELECT role,content FROM agent_messages WHERE scope=%s AND session_id=%s
+                ORDER BY created_at DESC LIMIT 4''', (self.settings.scope, identity)).fetchall()
+            data = initial_session(CreateSession(goal=row['data']['goal'], confirmPageRead=True), target)
+            data.update(operation='refinement', stage='refine', graph=copy.deepcopy(row['data']['graph']),
+                cases=[copy.deepcopy(entry)], options=row['data']['options'], request=request,
+                refineOf={'sessionId': str(identity), 'caseId': case_id, 'revision': body.expectedRevision},
+                feedback=redacted(body.message), requestedGoal=redacted(body.goal) if body.goal else None,
+                contextMessages=[{'role': item['role'], 'content': item['content'][:500]} for item in reversed(messages)])
+            child = self._admit(connection, key, data, target)
+            connection.execute('''INSERT INTO agent_messages(scope,session_id,job_id,role,content) VALUES (%s,%s,%s,'user',%s)
+                ON CONFLICT DO NOTHING''', (self.settings.scope, identity, child['id'], data['feedback']))
+            return child
+        return await self._transaction(admit)
+
+    async def apply_refinement(self, job, child_revision, proposal):
+        from core.agent_drafts import review_case
+        from core.agent_grounding import redacted, validate_draft
+        def apply(connection):
+            child = self._load(connection, job['id'])
+            if not child or child['data'].get('operation') != 'refinement': return None
+            parent = child['data']['refineOf']
+            source_job = connection.execute('SELECT status FROM background_jobs WHERE scope=%s AND id=%s FOR UPDATE',
+                                            (self.settings.scope, parent['sessionId'])).fetchone()
+            if not source_job or source_job['status'] in {'queued', 'running', 'cancelling'}: return None
+            live = connection.execute('''SELECT id FROM background_jobs WHERE scope=%s AND id=%s AND owner_token=%s
+                AND status='running' AND NOT cancel_requested AND lease_until>NOW() FOR UPDATE''',
+                (self.settings.scope, job['id'], job['owner_token'])).fetchone()
+            if not live: return None
+            connection.execute('SELECT id FROM agent_sessions WHERE scope=%s AND id IN (%s,%s) ORDER BY id FOR UPDATE',
+                               (self.settings.scope, job['id'], parent['sessionId'])).fetchall()
+            source = self._load(connection, parent['sessionId'])
+            fresh_child = self._load(connection, job['id'])
+            if not source or source['revision'] != parent['revision'] or fresh_child['revision'] != child_revision: return None
+            if validate_draft(proposal['draft'], source['data']['graph'], [{'id': 'user-goal', 'confirmed': True}], allow_hypothesis=True):
+                raise JobConflict('Refinement cannot override deterministic evidence errors.')
+            try: reviewed = review_case(proposal['draft'], source['data']['graph'])
+            except ValueError: raise JobConflict('Refinement did not produce a bounded valid draft.') from None
+            source['data']['cases'] = [{'id': entry['id'], **reviewed} if entry['id'] == parent['caseId'] else entry
+                                       for entry in source['data']['cases']]
+            if fresh_child['data'].get('requestedGoal'): source['data']['goal'] = fresh_child['data']['requestedGoal']
+            source['data']['graph'].update(states=[], edges=[])
+            connection.execute('UPDATE agent_sessions SET data=%s,revision=revision+1 WHERE scope=%s AND id=%s',
+                               (Jsonb(source['data']), self.settings.scope, source['id']))
+            data = fresh_child['data']
+            data.update(status='completed', stage='applied', reason='draft_refined_not_executed',
+                        refinement={**proposal, 'sourceRevision': source['revision'] + 1})
+            data['graph'].update(states=[], edges=[])
+            connection.execute('UPDATE agent_sessions SET data=%s,revision=revision+1 WHERE scope=%s AND id=%s',
+                               (Jsonb(data), self.settings.scope, job['id']))
+            connection.execute('''INSERT INTO agent_messages(scope,session_id,job_id,role,content) VALUES (%s,%s,%s,'assistant',%s)
+                ON CONFLICT DO NOTHING''', (self.settings.scope, source['id'], job['id'], redacted(proposal['summary'])))
+            return self._load(connection, job['id'])
+        return await self._transaction(apply)
 
     async def publish(self, identity, case_id, revision, target):
         from core.agent_drafts import compile_case

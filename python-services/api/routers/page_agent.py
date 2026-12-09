@@ -12,6 +12,7 @@ from core.agent_sessions import CreateSession, initial_session, public_session
 from core.jobs import JobSettings, JobConflict
 from stores.agent_store import AgentStore
 from core.adaptive_policy import Authorization
+from core.agent_refinement import RefinementRequest
 
 
 router = APIRouter(prefix='/page-agent', tags=['operator page agent'], route_class=JobRoute)
@@ -140,3 +141,19 @@ async def adaptive(identity: UUID, case_id: str, body: AdaptiveAction,
     body.authorization.approve(target)
     return public_session(await store.adaptive(identity, case_id, body.expectedRevision, idempotency_key,
                                                target, body.authorization.model_dump()))
+
+
+@router.post('/{identity}/cases/{case_id}/refine', status_code=202)
+async def refine(identity: UUID, case_id: str, body: RefinementRequest,
+                 idempotency_key: str = Header(alias='Idempotency-Key', pattern=r'^[A-Za-z0-9_.:-]{1,128}$')):
+    store = configured_store()
+    target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
+    DiscoveryPolicy.from_env(target)
+    return public_session(await store.refine(identity, case_id, body, idempotency_key, target))
+
+
+@router.get('/{identity}/messages')
+async def messages(identity: UUID):
+    store = configured_store()
+    required(await store.get(identity))
+    return await store.messages(identity)
