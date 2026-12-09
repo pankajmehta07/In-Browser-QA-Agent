@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.saved_plan import prepare_saved_plan
 from core.saved_suite import SuiteSelection
 from core.plan_lifecycle import execution_options, origin
+from core.site_scan import ScanOptions, ScanPolicy
 
 
 class JobError(ValueError):
@@ -49,17 +50,23 @@ class JobSettings:
 
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["run", "suite", "workflow_preview"]
+    kind: Literal["run", "suite", "workflow_preview", "site_scan"]
     tests: list[SuiteSelection] = Field(default_factory=list, max_length=10)
     instruction: str | None = Field(default=None, max_length=10000)
     confirm_execution: bool = False
     confirm_page_read: bool = False
     allow_ai: bool = False
     use_saved_session: bool = False
+    scan: ScanOptions | None = None
 
     @model_validator(mode="after")
     def consistent_request(self):
-        if self.kind == "workflow_preview":
+        if self.kind == "site_scan":
+            if self.tests or self.confirm_execution or self.allow_ai or self.use_saved_session or self.instruction is not None or not self.confirm_page_read:
+                raise ValueError("Passive scan requires page-read consent only; no credentials, provider or write access")
+        elif self.scan is not None:
+            raise ValueError("Scan options belong only to site scans")
+        elif self.kind == "workflow_preview":
             if self.tests or self.confirm_execution or not self.confirm_page_read or not self.allow_ai or not self.instruction or not self.instruction.strip():
                 raise ValueError("Workflow preview requires an instruction, page-read and provider consent only")
         elif (not self.confirm_execution or not self.tests or self.instruction is not None or
@@ -71,7 +78,10 @@ class JobRequest(BaseModel):
 
 
 def request_hash(body, target):
-    value = {"version": 1, "request": body.model_dump(mode="json"), "target": target}
+    request = body.model_dump(mode="json")
+    if request.get("scan") is None:
+        request.pop("scan", None)  # Keep persisted v1 idempotency hashes unchanged.
+    value = {"version": 1, "request": request, "target": target}
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -85,7 +95,10 @@ async def submit(store, body, key, target):
         if previous["request_hash"] != digest:
             raise JobConflict("This idempotency key belongs to a different request. Review before creating a new job.")
         return previous
-    if body.kind == "workflow_preview":
+    if body.kind == "site_scan":
+        ScanPolicy.from_env(target)
+        units = []
+    elif body.kind == "workflow_preview":
         if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
             raise JobError("Instruction preview is disabled.")
         units = []
@@ -99,6 +112,8 @@ async def submit(store, body, key, target):
             units.append({"test_id": definition.test_id, "revision": definition.revision, "snapshot": definition.snapshot})
     payload = {"version": 1, "target": target, "units": units,
                "instruction": body.instruction, "use_saved_session": body.use_saved_session}
+    if body.kind == "site_scan":
+        payload["scan"] = (body.scan or ScanOptions()).model_dump()
     if len(json.dumps(payload, allow_nan=False).encode()) > 1048576:
         raise JobError("Pinned job data exceeds 1 MiB; reduce the suite or test configuration.")
     return await store.enqueue(key, digest, body.kind, payload)

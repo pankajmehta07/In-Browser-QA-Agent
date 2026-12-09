@@ -15,7 +15,7 @@ router = APIRouter(prefix="/sessions", tags=["operator target sessions"])
 
 
 async def operator_gate(request, call_next):
-    protected = any(os.getenv(flag, "false").strip().lower() == "true" for flag in ("ENABLE_TARGET_SESSIONS", "ENABLE_BACKGROUND_JOBS"))
+    protected = any(os.getenv(flag, "false").strip().lower() == "true" for flag in ("ENABLE_TARGET_SESSIONS", "ENABLE_BACKGROUND_JOBS", "ENABLE_SITE_ANALYSIS"))
     if protected and request.url.path != "/health":
         token = os.getenv("SESSION_ADMIN_TOKEN", "")
         if len(token) < 32:

@@ -14,6 +14,8 @@ from core.plan_lifecycle import execution_options
 from core.saved_plan import PreparedPlan, execute_prepared_plan, PlanPersistenceError, PlanExecutionInterrupted
 from parser.test_plan import TestPlan
 from stores.job_store import JobStore
+from stores.scan_store import ScanStore
+from core.site_scan import ScanOptions, run_scan
 from stores.db import close_pool
 
 
@@ -49,6 +51,16 @@ class Worker:
             raise JobError("The operator target or job contract changed. Review before submitting a new job.")
         checkpoint = copy.deepcopy(row["checkpoint"])
         checkpoint.setdefault("events", [])
+        if row["kind"] == "site_scan":
+            scans = ScanStore(self.store.settings)
+            async def save_scan(report):
+                if not await scans.save(row["id"], row["owner_token"], report):
+                    raise JobAbort("scan_lease_lost_or_cancelled")
+            async def scan_progress(value):
+                checkpoint.update(value)
+                await self._save_checkpoint(row, checkpoint)
+            report = await run_scan(target, ScanOptions.model_validate(payload["scan"]), save_scan, scan_progress)
+            return {"operation": "site_scan", "scan_id": str(row["id"]), "status": report["status"], "safe_to_retry": False}
         if row["kind"] == "workflow_preview":
             if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
                 raise JobError("Instruction preview is disabled.")
