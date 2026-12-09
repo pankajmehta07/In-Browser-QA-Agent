@@ -5,6 +5,7 @@ from playwright.async_api import async_playwright, Browser, Page, Playwright, Ti
 from utils.logger import log_info, log_success, log_error, log_warning
 import os 
 import subprocess
+import sys
 
 
 @dataclass
@@ -81,7 +82,6 @@ def start_xvfb(display: str = ":99") -> subprocess.Popen:
     import time
     time.sleep(1)
 
-    os.environ["DISPLAY"] = display
     log_success(f"Xvfb started (pid={process.pid}), DISPLAY={display}")
 
     return process
@@ -99,17 +99,21 @@ def stop_xvfb(process: subprocess.Popen):
         log_warning(f"Error stopping Xvfb: {error}")
 
 
-async def launch_browser(headless: bool = True) -> BrowserSession:
+async def launch_browser(headless: bool = True, *, slow_mo: int = 0) -> BrowserSession:
     """
     Launch a Chromium browser and open a blank page.
     Returns a BrowserSession — caller is responsible for closing it.
     """
     xvfb_process = None
+    browser_environment = None
+    if type(slow_mo) is not int or not 0 <= slow_mo <= 2000:
+        raise ValueError("slow_mo must be an integer from 0 to 2000 milliseconds")
 
-    if not headless:
+    if not headless and sys.platform.startswith("linux"):
         # check if a display is already available
         if not os.environ.get("DISPLAY"):
             xvfb_process = start_xvfb()
+            browser_environment = {**os.environ, "DISPLAY": ":99"}
         else:
             log_info(f"Using existing DISPLAY={os.environ['DISPLAY']}")
 
@@ -120,6 +124,8 @@ async def launch_browser(headless: bool = True) -> BrowserSession:
         playwright = await async_playwright().start()
         browser = await playwright.chromium.launch(
             headless=headless,
+            slow_mo=slow_mo,
+            **({"env": browser_environment} if browser_environment is not None else {}),
             args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
                   "--disable-blink-features=AutomationControlled"],
         )

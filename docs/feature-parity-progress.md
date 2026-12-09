@@ -11,23 +11,26 @@ were not replaced. This document reports implementation, not remote PR status.
 | --- | --- | --- |
 | 1 | `feature/test-configuration-provenance` | Validated configuration/provenance, additive migration 0003, API readback/partial edits, atomic revision history and upgrade tests. |
 | 2 | `feature/browser-action-parity` | Version-two control contracts/engine, additive migration 0004, preserved version-one semantics, control-aware failures, local browser fixtures and CI coverage. |
+| 3 | `feature/test-lifecycle-execution` | Bound variables/custom names, explicit repeats, optional cleanup diagnostics, pre-cleanup evidence, operator headed mode and aggregate history. Secure saved sessions still depend on PR 7. |
 
-These are local branches, not automatically published or merged PRs. Branch 2
-is stacked on branch 1: review/merge 1 first. Until then, reviewing 2 against 1
-shows only action-engine changes. After merge/rebase as appropriate, its final
-integration target is `develop`. Do not force-push or overwrite develop.
+PR publication/merge is separate from implementation. Branch 2 is stacked on
+branch 1; branch 3 is stacked on branch 2. Review each against its immediate
+dependency and merge in order, retargeting to `develop` only after dependencies
+land and the resulting diff is reviewed. Do not force-push or overwrite develop.
 
-Verification: 215 Python tests passed with PostgreSQL migration and Chromium
-fixture tests enabled; the existing three Node tests also passed. Provider calls
-were mocked and browser writes used disposable loopback fixtures. The test run
-used a separate PostgreSQL 18 container, not the application's database. The
-installed FastAPI/Starlette test client emits an upstream httpx deprecation warning.
+Each implementation includes unit, PostgreSQL, and local Chromium tests. Provider
+calls are mocked and browser writes use disposable loopback fixtures. Database
+tests use a separate PostgreSQL 18 container, not the application's database.
+PR 3 verification passed 247 Python tests with database/browser checks enabled,
+plus the existing three Node tests.
+The installed FastAPI/Starlette test client emits an upstream httpx deprecation
+warning. See [lifecycle execution](test-lifecycle-execution.md) for PR 3's behavior
+and verification commands.
 
 ## Remaining implementation, in agreed order
 
 | Order | Work |
 | --- | --- |
-| 3 | Complete lifecycle: variable/custom-name binding, repeats, headed mode, fixture tracking and failure/cleanup evidence. Saved-session execution depends on the secure session store in 7; do not silently ignore an enabled session setting. |
 | 4 | Updated demo app workflows and regression fixtures. |
 | 5 | Shared AI provider settings, budgets, usage, cache and diagnostics. |
 | 6 | Rules-first parsing, LLM fallback and grounded workflow generation. |
@@ -49,9 +52,9 @@ installed FastAPI/Starlette test client emits an upstream httpx deprecation warn
 
 ## Current runtime boundary
 
-The shared dashboard still uses Express. Configuration storage is not yet
-configuration execution: target/session/variable settings do not take effect in
-the shared runner until their dedicated integration work. Version-two plans can
-be saved and explicitly run through the existing opt-in saved-plan endpoints;
-the LLM preview continues to produce version-one drafts. No production database
-migrations, live provider tests or external active probes were performed.
+The shared dashboard still uses Express. Saved-plan endpoints now apply target
+paths, variables, and repeats, but saved-session execution is explicitly blocked
+until PR 7. Version-two plans can be saved and explicitly run through the
+existing opt-in saved-plan endpoints; the LLM preview continues to produce
+version-one drafts. No production database migrations, live provider tests or
+external active probes were performed.

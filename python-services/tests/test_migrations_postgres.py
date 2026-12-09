@@ -207,6 +207,37 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history[-1]["snapshot"]["plan"]["schema_version"], 1)
         self.assertEqual(history[0]["snapshot"]["plan"]["steps"][0]["action"], "select")
 
+    async def test_repeated_plan_persists_one_flaky_aggregate_with_pinned_bindings(self):
+        from types import SimpleNamespace
+        from core.saved_plan import execute_saved_plan
+        from stores import run_store
+        from api.dashboard_dto import run_dto
+        plan = {"schema_version": 2, "steps": [
+            {"action": "type", "target": "Name", "value": "{{project_name}}"}]}
+        outcomes = [{"status": status, "steps": [], "phases": {}, "duration_ms": 1}
+                    for status in ("passed", "failed", "passed")]
+        async with self.version_store() as store:
+            saved = await store.save_test({"name": "Repeated", "instruction": "Use custom name", "reruns": 3,
+                "plan": plan, "configuration": {"variables": {"project_name": "Rudra"}}})
+            with patch("stores.run_store.get_pool", new_callable=AsyncMock, return_value=await store.get_pool()), \
+                 patch("core.saved_plan.launch_browser", new_callable=AsyncMock,
+                       side_effect=lambda **kwargs: SimpleNamespace(page=SimpleNamespace(url="http://127.0.0.1:5173/"))), \
+                 patch("core.saved_plan.navigate_to", new_callable=AsyncMock, return_value=True), \
+                 patch("core.saved_plan.close_browser", new_callable=AsyncMock), \
+                 patch("core.saved_plan.execute_plan", new_callable=AsyncMock, side_effect=outcomes):
+                report = await execute_saved_plan(str(saved["id"]), 1, "http://127.0.0.1:5173/")
+                stored = await run_store.get_run_by_id(report["saved_run_id"])
+                metrics = await run_store.get_execution_metrics()
+            self.assertEqual(stored["status"], "flaky")
+            self.assertEqual(stored["run_count"], 3)
+            self.assertTrue(stored["flaky"])
+            self.assertEqual(len(stored["result_json"]["runs"]), 3)
+            self.assertEqual(stored["result_json"]["definition_snapshot"]["configuration"]["variables"], {"project_name": "Rudra"})
+            self.assertEqual(run_dto(stored)["result"]["executionBindings"], {"project_name": "Rudra"})
+            self.assertEqual(metrics["total_runs"], 1)
+            self.assertEqual(metrics["flaky_runs"], 1)
+            self.assertEqual(len(await store.list_test_revisions(str(saved["id"]))), 1)
+
     async def test_simultaneous_edit_rejects_stale_writer(self):
         async with self.version_store() as store:
             saved = await store.save_test({"name": "Original", "instruction": "Click Login"})

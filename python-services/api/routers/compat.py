@@ -14,7 +14,7 @@ from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from api.dashboard_dto import _result, approval_dto, metrics_dto, revision_dto, run_dto, suite_dto, test_dto
+from api.dashboard_dto import _result, approval_dto, metrics_dto, revision_dto, run_dto, suite_dto, test_dto, interrupted_execution_dto
 from api.routers.tests import RunSavedPlanRequest, RunSelectedSuiteRequest
 from api.run_screenshots import read_screenshot, ScreenshotConfigurationError, ScreenshotUnavailable
 from api.instruction_preview import preview_instruction
@@ -22,6 +22,7 @@ from core.saved_suite import execute_selected_suite
 from core.saved_plan import (
     PlanPersistenceError, SavedPlanNotFound, _origin,
     execute_prepared_plan, prepare_saved_plan,
+    ExecutionPreflightError, PlanExecutionInterrupted,
 )
 from parser.test_plan import TestPlan
 from parser.test_configuration import TestConfiguration
@@ -322,6 +323,8 @@ async def run_plan(test_id: UUID, body: RunSavedPlanRequest):
         prepared = await prepare_saved_plan(str(test_id), body.revision)
     except SavedPlanNotFound:
         return execution_error(404, "Saved test or revision not found", "not_started")
+    except ExecutionPreflightError as exc:
+        return execution_error(409, str(exc), "not_started")
     except ValueError:
         return execution_error(409, "Review the saved plan, placeholders, variant, rerun count and server target before execution", "not_started")
     except Exception:
@@ -329,11 +332,15 @@ async def run_plan(test_id: UUID, body: RunSavedPlanRequest):
     try:
         raw = await execute_prepared_plan(prepared, target)
         result = _result(raw)
-        if result.get("status") not in ("passed", "failed"):
+        if result.get("status") not in ("passed", "failed", "flaky"):
             raise ValueError("Invalid execution status")
         result.update(savedRunId=str(UUID(raw["saved_run_id"])),
                       executionState="completed", safeToRetry=False)
         return result
+    except ExecutionPreflightError as exc:
+        return execution_error(409, str(exc), "not_started")
+    except PlanExecutionInterrupted as exc:
+        return JSONResponse(status_code=503, content=interrupted_execution_dto(exc))
     except PlanPersistenceError:
         return execution_error(503, "Browser execution finished but its result could not be saved. Do not automatically rerun it.", "completed_unsaved")
     except Exception as exc:

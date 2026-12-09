@@ -108,7 +108,18 @@ def _result(value, *, depth=0):
         "testId": "test_id", "testRevision": "test_revision", "targetUrl": "target_url",
         "definitionSnapshot": "definition_snapshot",
         "startedAt": "started_at", "finishedAt": "finished_at",
+        "testStatus": "test_status", "cleanupStatus": "cleanup_status", "cleanupError": "cleanup_error",
+        "runCount": "run_count", "executionBindings": "execution_bindings",
     }))
+    if "fixtures" in value:
+        result["fixtures"] = deepcopy(value["fixtures"])
+    if "failure_evidence" in value:
+        result["failureEvidence"] = [
+            {"phase": item["phase"], "phaseStep": item["phase_step"],
+             "screenshotCapture": deepcopy(item["screenshotCapture"]),
+             **({"artifactAvailability": "not_exposed"} if item.get("screenshot_path") else {})}
+            for item in value["failure_evidence"]
+        ]
     if "durationMs" in result:
         result["durationMs"] = _number(result["durationMs"])
     steps = value.get("steps", [])
@@ -165,7 +176,7 @@ def suite_dto(report):
                 "state": state, "status": entry["status"], "savedRunId": None}
         if state == "completed":
             result = _result(entry["result"])
-            if item["status"] not in {"passed", "failed"} or result.get("status") != item["status"]:
+            if item["status"] not in {"passed", "failed", "flaky"} or result.get("status") != item["status"]:
                 raise ValueError("Invalid completed suite result")
             item["savedRunId"] = str(UUID(entry["saved_run_id"]))
             result["savedRunId"] = item["savedRunId"]
@@ -178,13 +189,16 @@ def suite_dto(report):
                 if state == "completed_unsaved" else
                 "Execution was interrupted; website changes may have occurred. Review before retrying."
             )
+            if entry.get("completed_runs"):
+                item["completedRuns"] = [_result(run) for run in entry["completed_runs"]]
         tests.append(item)
     counts = {"selected": len(tests), "completed": sum(item["state"] == "completed" for item in tests),
               "passed": sum(item["status"] == "passed" for item in tests),
               "failed": sum(item["status"] == "failed" for item in tests),
+              "flaky": sum(item["status"] == "flaky" for item in tests),
               "errors": sum(item["state"] in {"completed_unsaved", "interrupted"} for item in tests),
               "notRun": sum(item["state"] == "not_run" for item in tests)}
-    status = "incomplete" if counts["errors"] or counts["notRun"] else "failed" if counts["failed"] else "passed"
+    status = "incomplete" if counts["errors"] or counts["notRun"] else "failed" if counts["failed"] else "flaky" if counts["flaky"] else "passed"
     if not tests or report["status"] != status:
         raise ValueError("Suite status disagrees with outcomes")
     result = {"type": "selected_plan_suite", "suiteId": str(UUID(report["suite_id"])), "status": status,
@@ -194,3 +208,10 @@ def suite_dto(report):
     if status == "incomplete":
         result["errorMessage"] = "Suite stopped early. Review completed results and website state before retrying."
     return result
+
+
+def interrupted_execution_dto(error):
+    return {"status": "failed", "executionState": "unknown", "safeToRetry": False,
+            "outcomePersisted": False, "plannedRuns": error.planned_runs,
+            "completedRuns": [_result(run) for run in error.completed_runs],
+            "errorMessage": "Execution was interrupted; completed repeat results are shown but the outcome was not saved. Review the website before retrying."}

@@ -62,6 +62,69 @@ class PlanBrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["steps"]), 5)
         self.assertEqual(await self.session.page.locator("#record").text_content(), "Cleared")
 
+    async def test_repeats_bind_unique_fixtures_and_use_fresh_storage_per_iteration(self):
+        from core.saved_plan import execute_prepared_plan
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "setup": [{"action": "check_visible", "target": "Empty"},
+                      {"action": "type", "target": "Name", "value": "{{fixture_name}}"}],
+            "steps": [{"action": "click", "target": "Save"},
+                      {"action": "check_visible", "target": "{{fixture_name}}"}],
+            "cleanup": [{"action": "click", "target": "Reset"}, {"action": "check_visible", "target": "Cleared"}]})
+        prepared = PreparedPlan("00000000-0000-0000-0000-000000000001", 1,
+            {"instruction": "Repeated disposable workflow", "reruns": 2, "plan": plan.model_dump()}, plan)
+        with patch("core.saved_plan.save_run", new_callable=AsyncMock,
+                   return_value={"id": "00000000-0000-0000-0000-000000000002"}) as save:
+            result = await execute_prepared_plan(prepared, self.url)
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["run_count"], 2)
+        self.assertNotEqual(result["runs"][0]["execution_bindings"]["fixture_name"],
+                            result["runs"][1]["execution_bindings"]["fixture_name"])
+        self.assertTrue(all(run["phases"]["cleanup"]["status"] == "passed" for run in result["runs"]))
+        save.assert_awaited_once()
+
+    async def test_literal_custom_name_runs_without_a_fixture_placeholder(self):
+        from core.saved_plan import execute_prepared_plan
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "steps": [{"action": "type", "target": "Name", "value": "{{project_name}}"},
+                      {"action": "click", "target": "Save"}, {"action": "check_visible", "target": "Rudra"}]})
+        prepared = PreparedPlan("00000000-0000-0000-0000-000000000001", 1,
+            {"instruction": "Custom name", "configuration": {"variables": {"project_name": "Rudra"}},
+             "plan": plan.model_dump()}, plan)
+        with patch("core.saved_plan.save_run", new_callable=AsyncMock,
+                   return_value={"id": "00000000-0000-0000-0000-000000000002"}):
+            result = await execute_prepared_plan(prepared, self.url)
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["execution_bindings"], {"project_name": "Rudra"})
+        self.assertEqual(result["cleanup_status"], "not_configured")
+        self.assertNotIn("fixtures", result)
+
+    async def test_primary_screenshot_observes_failure_state_before_cleanup(self):
+        import tempfile
+        from pathlib import Path
+        from api.dashboard_dto import _result
+        snapshots = []
+        original_screenshot = self.session.page.screenshot
+
+        async def screenshot(**kwargs):
+            snapshots.append(await self.session.page.locator("#record").text_content())
+            return await original_screenshot(**kwargs)
+
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "steps": [{"action": "type", "target": "Name", "value": "Record before failure"},
+                      {"action": "click", "target": "Save"},
+                      {"action": "check_value", "target": "Name", "value": "Different value"}],
+            "cleanup": [{"action": "click", "target": "Reset"}]})
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"ENABLE_RUN_SCREENSHOT_CAPTURE": "true", "RUN_SCREENSHOT_ROOT": directory}), \
+             patch.object(self.session.page, "screenshot", side_effect=screenshot):
+            result = await execute_plan(self.session.page, plan, expected_origin=_origin(self.url))
+            self.assertEqual(snapshots, ["Record before failure"])
+            self.assertTrue(Path(result["screenshot_path"]).is_file())
+            self.assertNotIn(directory, str(_result(result)))
+        self.assertEqual(result["test_status"], "failed")
+        self.assertEqual(result["cleanup_status"], "passed")
+        self.assertEqual(await self.session.page.locator("#record").text_content(), "Cleared")
+
     async def test_failed_setup_does_not_submit_and_cleanup_still_runs(self):
         plan = TestPlan.model_validate({"schema_version": 1,
             "setup": [{"action": "type", "target": "Missing field", "value": "No write"}],
