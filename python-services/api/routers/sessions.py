@@ -15,6 +15,11 @@ router = APIRouter(prefix="/sessions", tags=["operator target sessions"])
 
 
 async def operator_gate(request, call_next):
+    from core.hosted_identity import hosted_gate, hosted_enabled, IdentityError
+    try: hosted = hosted_enabled()
+    except IdentityError: return JSONResponse({'errorMessage': 'Invalid hosted identity configuration.'}, status_code=503)
+    if hosted:
+        return await hosted_gate(request, call_next)
     protected = any(os.getenv(flag, "false").strip().lower() == "true" for flag in ("ENABLE_TARGET_SESSIONS", "ENABLE_BACKGROUND_JOBS", "ENABLE_SITE_ANALYSIS", "ENABLE_PAGE_AGENT", "ENABLE_VOICE_INPUT", "ENABLE_SCHEDULED_SUITES", "ENABLE_RUN_ARTIFACTS", "ENABLE_REVIEWED_IMPORTS"))
     if protected and request.url.path != "/health":
         token = os.getenv("SESSION_ADMIN_TOKEN", "")
