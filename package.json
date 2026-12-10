@@ -10,7 +10,7 @@
   "scripts": {
     "agent:benchmark": "python -m backend.agent_evaluation",
     "test": "npm run test:unit",
-    "test:native-server": "node --test server/test/*.test.mjs",
+    "test:native-server": "node --test server/test/*.test.js",
     "dev:target": "npm run dev -w apps/target-app",
     "dev:server": "python -m uvicorn backend.app:app --host 127.0.0.1 --port 4000",
     "test:integration": "playwright test",
