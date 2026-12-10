@@ -42,6 +42,9 @@ async function workspace(t, overrides = {}) {
     if (method !== "GET") state.writes.push({ path, method, body: request.postDataJSON(), key: request.headers()["idempotency-key"] });
     if (path === "/compat/health") return json({ ok: true });
     if (path === '/schedules/configuration') return json({ enabled: !!state.scheduling, target: 'https://staging.example/' });
+    if (path === '/imports/configuration') return json({ enabled: !!state.importing });
+    if (path === '/imports/preview') return json({ id: jobId, digest: 'a'.repeat(64), expiresAt: '2026-12-10T23:00:00Z', candidates: [{ index: 0, sourceId: id, archivedRevisions: 2, definition: { name: 'Imported smoke', instruction: 'Check title', plan: null } }] });
+    if (path === `/imports/${jobId}/apply`) return json({ items: [{ id, alreadyImported: false }], executed: false });
     if (path === '/schedules' && method === 'GET') return json(state.schedules || []);
     if (path === '/schedules' && method === 'POST') {
       state.schedules = [{ id: jobId, enabled: true, reason: 'authorized', run_count: 0, max_runs: 3,
@@ -140,6 +143,24 @@ test('private artifacts compare selected run IDs without publishing a baseline o
   await expect(page.getByRole('status')).toContainText('not a confirmed application bug');
   assert.deepEqual(state.writes.map(write => write.path), ['/artifacts/compare']);
   assert.equal(state.writes[0].body.baselineRunId, id);
+});
+
+test('reviewed import previews and selected confirmation cannot queue execution', async t => {
+  const { page, state } = await workspace(t, { importing: true });
+  await page.getByRole('button', { name: 'Test Library', exact: true }).click();
+  await page.getByText('Reviewed imports', { exact: true }).click();
+  await page.getByLabel('Definition export', { exact: true }).setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await page.getByRole('button', { name: 'Preview upload', exact: true }).click();
+  await expect(page.getByLabel('Imported smoke', { exact: true })).toBeVisible();
+  assert.deepEqual(state.writes.map(row => row.path), ['/imports/preview']);
+  await page.getByLabel('Imported smoke', { exact: true }).check();
+  await page.getByRole('button', { name: 'Import selected (1)', exact: true }).click();
+  assert.equal(state.writes.length, 1);
+  await expect(page.getByRole('dialog')).toContainText('native definitions start at revision 1');
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('No tests executed');
+  assert.deepEqual(state.writes[1].body.selected, [0]);
+  assert.equal(state.writes[1].body.digest, 'a'.repeat(64));
 });
 
 test("duplicate retains lifecycle and configuration; filtered bulk delete reports failures", async t => {
