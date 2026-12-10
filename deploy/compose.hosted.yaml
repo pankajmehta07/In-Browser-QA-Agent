@@ -1,0 +1,50 @@
+# Standalone private template. Do not merge with development Compose port mappings.
+x-runtime: &runtime
+  image: ${BROWSERQA_IMAGE:?Set a reviewed image; pin its digest before deployment}
+  build:
+    context: ../python-services
+    dockerfile: ../deploy/Dockerfile.hosted
+  env_file:
+    - ${BROWSERQA_HOSTED_ENV_FILE:?Set an absolute protected env-file path}
+  environment:
+    ENABLE_HOSTED_IDENTITY: "true"
+    ENABLE_BACKGROUND_JOBS: "true"
+    DB_SSLMODE: verify-full
+    DB_SSLROOTCERT: /run/secrets/db-ca.pem
+    RUN_ARTIFACT_ROOT: /var/lib/browserqa/evidence
+    RUN_SCREENSHOT_ROOT: /var/lib/browserqa/evidence
+  secrets:
+    - source: db_ca
+      target: db-ca.pem
+  volumes:
+    - private_evidence:/var/lib/browserqa/evidence
+  read_only: true
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,size=536870912,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  pids_limit: 256
+  mem_limit: 2g
+  cpus: 2
+  shm_size: 256m
+  restart: "no"
+
+services:
+  api:
+    <<: *runtime
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *runtime
+    command: [python, -m, core.job_worker]
+
+secrets:
+  db_ca:
+    file: ${BROWSERQA_DB_CA_FILE:?Set an absolute reviewed database CA path}
+volumes:
+  private_evidence:

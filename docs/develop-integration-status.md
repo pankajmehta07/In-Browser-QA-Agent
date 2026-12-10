@@ -11,10 +11,11 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-23 have implementations with the
+As of 2026-12-10, slices 1-24 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slice 24 implementation and external acceptance remain pending;
-the complete prototype has not been migrated or enabled in develop.
+External evaluation/deployment acceptance remains pending; the complete
+prototype has not been migrated or enabled in develop. Slice 24 is readiness
+tooling and a private template, not an actual deployment or approved cutover.
 
 | Slice | Draft PR | Base |
 | --- | --- | --- |
@@ -36,6 +37,13 @@ the complete prototype has not been migrated or enabled in develop.
 | 16 | [#66](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/66) | slice 15 |
 | 17 | [#67](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/67) | slice 16 |
 | 18 | [#68](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/68) | slice 17 |
+| Provider fix | [#69](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/69) | slice 18 |
+| 19 | [#70](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/70) | provider fix |
+| 20 | [#71](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/71) | slice 19 |
+| 21 | [#72](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/72) | slice 20 |
+| 22 | [#73](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/73) | slice 21 |
+| 23 | [#74](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/74) | slice 22 |
+| 24 | Release-readiness draft | slice 23 |
 
 Slice 16 adds selected-draft conversational feedback, optional explicitly confirmed
 goal updates, scoped message history, checkpointed proposals, and atomic revision
@@ -91,21 +99,35 @@ database or production BFF was provisioned. See [hosted access](hosted-identity.
 Slice 22 refreshes the opt-in workspace with compact navigation, light/dark
 appearance, verified-role display and structured execution diagnostics. Existing
 data, consent and API semantics remain unchanged; preferences store UI settings
-only. Thirty dashboard/gateway tests passed in the serial run, with desktop/mobile
+only. Thirty-one dashboard/gateway tests passed across the serial run and the
+additional dark-agent regression, with desktop/mobile
 captures inspected. The concurrent-load run had a cold-navigation timeout, not
 masked by longer timeouts. See [workspace refresh](dashboard-refresh.md).
 
 Slice 23 provides frozen controlled fixtures/runtime hashes, a 216-trial equal-
 budget matrix, zero-model inventory/restoration smoke, explicitly opted-in live
-drafting/collection and a human-labelled evaluation reporter. Four report tests
+drafting/collection and a human-labelled evaluation reporter. Five report tests
 and the eight-app real-browser smoke passed. These are synthetic foundation
 checks, not live model accuracy or human-labelled acceptance. See
 [controlled evaluation](controlled-evaluation.md).
 
-Deployment/cutover implementation (24), hosted configuration, real human-labelled
+Slice 24 adds a non-root, read-only private deployment template, structured DB
+connection escaping/TLS and a fail-closed offline release checklist. Missing
+evaluation, CI, matching digests/commits, named review or deployed evidence cannot
+approve cutover. The checklist does not authenticate a reviewer or deploy anything;
+underlying evidence requires independent human inspection. See
+[release readiness](release-readiness.md). Hosted configuration, real human-labelled
 held-out outcomes and deployed runtime acceptance remain required. The 80%
 executability and improved-detection gates remain unmeasured; nothing has been
 enabled by default or released by the tests above.
+
+Final slice-24 cumulative backend verification passed 507 tests with real Chromium
+and isolated PostgreSQL 18. The repeated eight-app smoke observed all fixtures,
+with eight root-restoration revisits and zero model calls/live tokens. These
+results do not constitute held-out accuracy or deployed acceptance. Both existing
+and standalone private Compose configurations validated; the original 275-file
+prototype manifest was unchanged. Final frontend/image checks are recorded in
+the release-readiness draft's verification section.
 
 A separate provider-endpoint correction normalizes the configured trailing API
 suffix before passing it to the pinned SDK, which already supplies that suffix
