@@ -44,6 +44,7 @@ def public_session(row, *, detail=True):
     if detail:
         result.update(cases=data['cases'], questions=data['questions'], usage=data['usage'],
             evidenceDiagnostics=data.get('evidenceDiagnostics', []),
+            authorization=data.get('authorization'), intentDigest=data.get('intentDigest'),
             events=data['events'], journal=({'status': data['journal']['status']} if data['journal'] else None),
             states=[{'id': state['id'], 'url': state['url'], 'title': state.get('title', ''),
                      'controlCount': len(state['controls']), 'metadata': state.get('observationMetadata', {})}

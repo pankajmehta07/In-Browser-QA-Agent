@@ -87,6 +87,7 @@ class DiscoveryPolicy(ScanPolicy):
 
 
 class BrowserObserver:
+    inventory_script = INVENTORY
     def __init__(self, target, *, options=None, storage_state=None, read_posts=(), readonly=True, headless=True, before_dispatch=None):
         if storage_state is not None or read_posts or not readonly:
             raise ValueError("Discovery uses anonymous GET-only inspection; authenticated workflows require separate authorization.")
@@ -100,14 +101,14 @@ class BrowserObserver:
         self.playwright = self.browser = self.context = self.client = None
 
     async def __aenter__(self):
-        policy = DiscoveryPolicy.from_env(self.target)
+        policy = self.transport_policy()
         self.client = httpx.AsyncClient(trust_env=False, timeout=10)
         limits = SimpleNamespace(max_seconds=self.options.timeoutSeconds, max_requests=400, max_bytes=33554432)
-        self.gateway = PinnedGateway(policy, limits, client=self.client)
+        self.gateway = self.transport_gateway(policy, limits)
         self.playwright = await async_playwright().start()
         try:
             self.browser = await self.playwright.chromium.launch(headless=self.headless)
-            self.context = await self.browser.new_context(service_workers="block", accept_downloads=False)
+            self.context = await self.browser.new_context(**self.context_options())
             self.page = await self.context.new_page()
             await self.context.route("**/*", self._guard)
             await self.context.route_web_socket("**/*", lambda socket: socket.close())
@@ -123,6 +124,21 @@ class BrowserObserver:
         except BaseException:
             await self.__aexit__(None, None, None)
             raise
+
+    def transport_policy(self): return DiscoveryPolicy.from_env(self.target)
+
+    def transport_gateway(self, policy, limits): return PinnedGateway(policy, limits, client=self.client)
+
+    def context_options(self): return {'service_workers': 'block', 'accept_downloads': False}
+
+    def frame_allowed(self, frame): return origin(frame.url) == origin(self.target)
+
+    def authorize_step(self, step, live, intent):
+        from core.agent_inspection import inspection_allowed
+        if not self.readonly or not inspection_allowed({**step, 'inspectionIntent': intent}, live, self.target):
+            raise ValueError('This interaction requires approval after rechecking the live DOM.')
+
+    def arm_step(self, step, live): pass
 
     async def __aexit__(self, *_):
         try:
@@ -169,9 +185,9 @@ class BrowserObserver:
     async def _sample(self):
         controls, counts = [], []
         for index, frame in enumerate(self.page.frames):
-            if origin(frame.url) != origin(self.target):
+            if not self.frame_allowed(frame):
                 continue
-            inventory = await frame.evaluate(INVENTORY)
+            inventory = await frame.evaluate(self.inventory_script)
             counts.append({"frame": index, **inventory["counts"],
                            'omittedOptions': sum(control.get('omittedOptions', 0) for control in inventory['controls'])})
             for raw in inventory["controls"]:
@@ -233,7 +249,7 @@ class BrowserObserver:
         if control.get('observationVersion', 2) >= 3 and control.get('frameRoute') != digest(frame.url):
             raise StaleControlError('The observed frame route changed; re-observe before acting.')
         # Browser-derived selectors never come from the model. Recheck semantic identity.
-        fresh = (await frame.evaluate(INVENTORY))["controls"]
+        fresh = (await frame.evaluate(self.inventory_script))["controls"]
         modern = control.get("observationVersion", 2) >= 3
         semantic = [item for item in fresh if item["name"] == control["rawName"] and item["role"] == control["role"]]
         if control.get("boundRecord"):
@@ -301,14 +317,13 @@ class BrowserObserver:
             return
         locator, live = await self.locate(control)
         if inspection_intent is not None:
-            from core.agent_inspection import inspection_allowed
-            if not self.readonly or not inspection_allowed({**step, "inspectionIntent": inspection_intent}, live, self.target):
-                raise ValueError("This interaction requires approval after rechecking the live DOM.")
+            self.authorize_step(step, live, inspection_intent)
         errors = step_errors(step, live)
         if errors:
             raise ValueError(" ".join(errors))
         action, value = step["action"], step["value"]
         if action not in ASSERTIONS and self.before_dispatch: await self.before_dispatch()
+        if action not in ASSERTIONS: self.arm_step(step, live)
         if action == "click": await locator.click()
         elif action == "type": await locator.fill(value)
         elif action == "clear": await locator.fill("")

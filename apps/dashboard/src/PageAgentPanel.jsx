@@ -34,6 +34,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
   const [identity, setIdentity] = useState(() => readMemory('browserqa.agent.session'));
   const [trialId, setTrialId] = useState(() => readMemory('browserqa.agent.trial'));
   const [trials, setTrials] = useState([]), [consent, setConsent] = useState(null), [editText, setEditText] = useState('');
+  const [adaptiveTrial, setAdaptiveTrial] = useState(false), [scopeText, setScopeText] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const working = useRef(false), source = useTrackedSession(identity), trial = useTrackedSession(trialId);
   const row = source.row, running = active(row) || active(trial.row);
@@ -79,6 +80,9 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
   }
   function caseAction(kind, entry) {
     setError('');
+    setAdaptiveTrial(false);
+    setScopeText(JSON.stringify({ version: 1, profile: 'browse', navigationOrigins: [new URL(row.target).origin],
+      apiOrigins: [], readPosts: [], writes: [], useSavedSession: false }, null, 2));
     if (kind === 'edit') setEditText(JSON.stringify(entry.draft, null, 2));
     setConsent({ kind, id: row.id, revision: row.revision, caseId: entry.id, key: crypto.randomUUID(), name: entry.draft.name });
   }
@@ -104,8 +108,13 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       await onPublished?.(); return;
     }
     const options = jsonRequest('POST', body);
+    if (adaptiveTrial) {
+      let authorization;
+      try { authorization = JSON.parse(scopeText); } catch { throw new Error('Authorization scope must be valid JSON.'); }
+      options.body = JSON.stringify({ ...body, authorization });
+    }
     options.headers['Idempotency-Key'] = consent.key;
-    const created = await apiRequest(path + '/trial', options);
+    const created = await apiRequest(path + (adaptiveTrial ? '/adaptive' : '/trial'), options);
     setTrialId(created.id); remember('browserqa.agent.trial', created.id); trial.setRow(created);
     setConsent(null); setNotice('Experimental trial queued without saving a test.');
   }
@@ -128,7 +137,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       <aside className="agent-conversations" aria-label="Conversations">
         <h2>Conversations</h2>
         <button className="secondary-button" onClick={() => select('')} disabled={busy}><Plus size={16} />New conversation</button>
-        <ul>{sessions.filter(item => item.operation !== 'trial').map(item => <li key={item.id}>
+        <ul>{sessions.filter(item => !['trial', 'adaptive'].includes(item.operation)).map(item => <li key={item.id}>
           <button aria-pressed={identity === item.id} className="agent-conversation secondary-button" onClick={() => select(item.id)}><strong>{item.goal}</strong><span>{readable(item.jobStatus)} / {item.caseCount} drafts</span></button>
         </li>)}</ul>
         {!sessions.length && <p>No saved conversations.</p>}
@@ -190,7 +199,11 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
     {consent && <Dialog title={consent.kind === 'create' ? 'Authorize discovery' : consent.kind === 'trial' ? 'Run unsaved draft' : consent.kind === 'publish' ? 'Save reviewed test' : consent.kind === 'resume' ? 'Review uncertain action' : 'Edit draft'}
       busy={busy} onCancel={() => { setConsent(null); setError(''); }} onConfirm={() => perform(consent.kind === 'resume' ? resume : confirm)}>
       {consent.kind === 'create' && <><p>{consent.target}</p><p>Anonymous, same-origin read-only inspection. No credentials, submissions or external writes.</p>{consent.body.allowAI && <p>Redacted DOM evidence and your goal will be sent to the configured AI provider within the existing token limits.</p>}</>}
-      {consent.kind === 'trial' && <><p>{consent.name}</p><p>Run this pinned draft as an anonymous read-only experiment. No Test Library entry is created. Unconfirmed outcomes do not establish application bugs.</p></>}
+      {consent.kind === 'trial' && <><p>{consent.name}</p><p>No Test Library entry is created. Unconfirmed outcomes do not establish application bugs.</p>
+        {configuration?.adaptiveEnabled && <label className="fast-checkbox"><input type="checkbox" checked={adaptiveTrial} onChange={event => setAdaptiveTrial(event.target.checked)} />State-aware trial</label>}
+        {adaptiveTrial ? <><p>Authorize the declared origins, field changes and exact request payloads below. Declared creation requests may change staging data. Existing-record edits, payments and messaging remain protected.</p>
+          <label className="agent-edit-label">Authorization scope<textarea className="agent-json" value={scopeText} onChange={event => setScopeText(event.target.value)} spellCheck={false} /></label></>
+          : <p>Anonymous read-only inspection only. No target submissions are permitted.</p>}</>}
       {consent.kind === 'publish' && <><p>{consent.name}</p><p>Confirm the expected outcome and exact steps. Publication creates a reviewed Test Library definition; it does not execute it. Unsupported or ambiguous targets remain blocked.</p></>}
       {consent.kind === 'resume' && <p>The previous browser action has an uncertain outcome. Confirm you have inspected the website state. That action will not be automatically replayed.</p>}
       {consent.kind === 'edit' && <label className="agent-edit-label">Draft definition<textarea className="agent-json" value={editText} onChange={event => setEditText(event.target.value)} spellCheck={false} /></label>}

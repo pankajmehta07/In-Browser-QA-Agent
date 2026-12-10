@@ -40,11 +40,11 @@ async function setup(t, viewport = { width: 1440, height: 1050 }) {
     if (path === '/compat/health') return reply({ ok: true });
     if (path === '/compat/metrics') return reply({ totalRuns: 0, savedTests: 0 });
     if (['/compat/tests', '/compat/runs', '/jobs'].includes(path)) return reply([]);
-    if (path === '/page-agent/configuration') return reply({ enabled: true, ready: true, target: state.row.target });
+    if (path === '/page-agent/configuration') return reply({ enabled: true, ready: true, target: state.row.target, adaptiveEnabled: true });
     if (path === '/page-agent' && request.method() === 'POST') return reply({ ...state.row, jobStatus: 'queued' });
     if (path === '/page-agent') return reply([{ ...state.row, caseCount: 1 }]);
     if (path.endsWith('/trials')) return reply(state.child ? [state.child] : []);
-    if (path.endsWith('/trial')) { state.child = { ...state.row, id: trialId, operation: 'trial', stage: 'trial',
+    if (path.endsWith('/trial') || path.endsWith('/adaptive')) { state.child = { ...state.row, id: trialId, operation: 'trial', stage: 'trial',
       trialOf: { sessionId: id, caseId: 'case-one', revision: 3 }, trialResult: { classification: 'experimental', status: 'passed',
       steps: [{ phase: 'assertions', action: 'check_visible', target: 'Result', status: 'passed', actual: 'Observed predicate satisfied.' }] } }; return reply(state.child); }
     if (path.endsWith('/publish')) return reply({ testId: 'library-one', alreadyPublished: false });
@@ -117,6 +117,19 @@ test('draft editing retains unsaved content after conflict and never republishes
   await expect(page.getByRole('dialog')).toContainText('Draft changed');
   assert.equal(JSON.parse(await input.inputValue()).name, edited.name);
   assert.equal(state.writes.length, 1);
+});
+
+test('state-aware trial requires an explicit origin and request scope', async t => {
+  const { page, state } = await setup(t); await select(page);
+  await page.getByRole('button', { name: 'Run draft', exact: true }).click();
+  await page.getByLabel('State-aware trial', { exact: true }).check();
+  await expect(page.getByLabel('Authorization scope')).toBeVisible();
+  assert.equal(state.writes.length, 0);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Draft trial evidence' })).toContainText('experimental');
+  assert.ok(state.writes[0].path.endsWith('/adaptive'));
+  assert.equal(state.writes[0].body.authorization.profile, 'browse');
+  assert.deepEqual(state.writes[0].body.authorization.writes, []);
 });
 
 test('publication is separately confirmed and never executes the saved test', async t => {

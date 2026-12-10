@@ -11,6 +11,7 @@ from core.agent_contracts import Draft, public_url
 from core.agent_sessions import CreateSession, initial_session, public_session
 from core.jobs import JobSettings, JobConflict
 from stores.agent_store import AgentStore
+from core.adaptive_policy import Authorization
 
 
 router = APIRouter(prefix='/page-agent', tags=['operator page agent'], route_class=JobRoute)
@@ -31,6 +32,7 @@ def required(row):
 async def configuration():
     enabled = os.getenv('ENABLE_PAGE_AGENT', 'false').lower() == 'true'
     result = {'enabled': enabled, 'ready': False, 'target': None, 'profile': 'anonymous_read_only'}
+    result['adaptiveEnabled'] = enabled and os.getenv('ENABLE_ADAPTIVE_AGENT', 'false').lower() == 'true'
     if enabled:
         try:
             target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
@@ -124,3 +126,17 @@ async def publish(identity: UUID, case_id: str, body: DraftAction):
     target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
     DiscoveryPolicy.from_env(target)
     return await store.publish(identity, case_id, body.expectedRevision, target)
+
+
+class AdaptiveAction(DraftAction):
+    authorization: Authorization
+
+
+@router.post('/{identity}/cases/{case_id}/adaptive', status_code=202)
+async def adaptive(identity: UUID, case_id: str, body: AdaptiveAction,
+                   idempotency_key: str = Header(alias='Idempotency-Key', pattern=r'^[A-Za-z0-9_.:-]{1,128}$')):
+    store = configured_store()
+    target = os.getenv('TARGET_APP_URL', 'http://127.0.0.1:5173/')
+    body.authorization.approve(target)
+    return public_session(await store.adaptive(identity, case_id, body.expectedRevision, idempotency_key,
+                                               target, body.authorization.model_dump()))

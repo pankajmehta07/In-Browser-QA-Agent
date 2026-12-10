@@ -70,3 +70,16 @@ class AgentApiTests(unittest.TestCase):
         self.store.trial.assert_awaited_once_with(self.row['id'], 'case-one', 1, 'one', self.target)
         self.assertEqual(self.client.post(root + '/publish', headers=self.headers, json=body).status_code, 200)
         self.store.publish.assert_awaited_once_with(self.row['id'], 'case-one', 1, self.target)
+
+    def test_adaptive_scope_is_opt_in_and_operator_bounded(self):
+        self.store.adaptive = AsyncMock(return_value=self.row)
+        root = f"/page-agent/{self.row['id']}/cases/case-one/adaptive"
+        body = {'confirm': True, 'expectedRevision': 1, 'authorization': {'navigationOrigins': [self.target]}}
+        with patch.dict(os.environ, {'ENABLE_ADAPTIVE_AGENT': 'false'}):
+            self.assertEqual(self.client.post(root, headers=self.headers, json=body).status_code, 409)
+        self.store.adaptive.assert_not_awaited()
+        with patch.dict(os.environ, {'ENABLE_ADAPTIVE_AGENT': 'true'}):
+            invalid = {**body, 'authorization': {'navigationOrigins': [self.target], 'apiOrigins': ['https://outside.example']}}
+            self.assertEqual(self.client.post(root, headers=self.headers, json=invalid).status_code, 409)
+            self.assertEqual(self.client.post(root, headers=self.headers, json=body).status_code, 202)
+        self.store.adaptive.assert_awaited_once()

@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-09, slices 1-14 are implemented with the
+As of 2026-12-09, slices 1-15 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 15-24 below remain pending;
+Slices 16-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -68,6 +68,17 @@ timeouts. Evidence/option omissions are exposed without leaking private payloads
 The final focused Page Agent suite passed all 31 tests after those diagnostic
 updates. All new commits use the existing contributor identity without generated
 co-author trailers. The original 275-file source manifest remains unchanged.
+
+Slice 15 adds separately enabled state-aware trials, immutable intent digests,
+fresh semantic binding, three counted refresh attempts, exact origin/body POST
+authorization, one-use dispatch permits and encrypted saved-session opt-in.
+It does not grant ownership from creation receipts or allow existing-record
+edits/deletes/cleanup. Autonomous v3 discovery and broader fixture ownership
+remain follow-on work, not claimed complete by this bounded runtime slice.
+The full local suite passed 455 tests; nine focused policy/browser/PostgreSQL
+runtime checks and all 24 FastAPI UI/gateway checks passed. The added API scope
+regression is checked separately. No live model quota or external writes were
+used. See [scoped experiments](adaptive-experiments.md) for exact boundaries.
 
 Current cumulative local verification at slice 11: 413 Python tests with real
 Chromium and isolated PostgreSQL 18, 17 FastAPI dashboard/gateway checks, 11
