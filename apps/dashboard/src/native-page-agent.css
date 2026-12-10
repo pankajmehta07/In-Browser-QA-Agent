@@ -1,0 +1,43 @@
+.agent-workspace { min-width: 0; }
+.agent-columns { display: grid; grid-template-columns: 220px minmax(0, 1fr); border-top: 1px solid var(--line); }
+.agent-conversations { padding: 20px 18px 20px 0; border-right: 1px solid var(--line); min-width: 0; }
+.agent-conversations h2 { margin-top: 0; }
+.agent-conversations ul, .agent-trial ul { list-style: none; padding: 0; }
+.agent-conversations li { border-bottom: 1px solid var(--line); }
+.fast-workspace .agent-workspace .agent-conversations .agent-conversation.secondary-button { display: grid; width: 100%; text-align: left; gap: 6px; border: 0; border-radius: 0; padding: 16px 10px; background: transparent !important; }
+.agent-conversation strong, .agent-target { overflow-wrap: anywhere; }
+.agent-conversation span, .agent-basis { font-size: 13px; color: #52655d; }
+.fast-workspace .agent-workspace .agent-conversations .agent-conversation.secondary-button[aria-pressed=true] { background: #e1f5e9 !important; box-shadow: inset 3px 0 #147d52; }
+.agent-content { min-width: 0; padding-left: 24px; }
+.agent-goal.fast-fields { padding: 24px 0; }
+.agent-goal button { justify-self: start; }
+.agent-mode { display: flex; gap: 24px; padding: 12px 0; border: 0; }
+.agent-mode legend { font-weight: 600; }
+.agent-mode label { display: flex; align-items: center; gap: 8px; }
+.agent-mode input[type=radio] { width: 18px; min-height: 18px; height: 18px; }
+.agent-progress, .agent-drafts, .agent-trial { padding-block: 20px; border-bottom: 1px solid var(--line); }
+.agent-progress h2, .agent-drafts h2, .agent-trial h2 { margin-top: 0; overflow-wrap: anywhere; }
+.agent-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-block: 16px; font-size: 13px; }
+.agent-workspace details { margin-top: 18px; }
+.agent-workspace summary { cursor: pointer; padding-block: 5px; }
+.agent-workspace summary:focus-visible { outline: 2px solid #147d52; outline-offset: 4px; }
+.agent-drafts h2 { display: flex; justify-content: space-between; }
+.agent-drafts h2 span { font-size: 14px; color: #52655d; }
+.agent-draft { padding-block: 20px; border-bottom: 1px solid var(--line); min-width: 0; }
+.agent-draft:last-child { border-bottom: 0; padding-bottom: 0; }
+.agent-draft-heading { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; }
+.agent-draft-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.agent-draft .status-badge { flex-shrink: 0; font-size: 12px; }
+.agent-workspace .status-badge[data-state] { background: #e9eef2; color: #344e65; }
+.agent-workspace .status-badge[data-state=completed], .agent-workspace .status-badge[data-state=ready] { background: #dff3e8; color: #126442; }
+.agent-workspace .status-badge[data-state=needs_review], .agent-workspace .status-badge[data-state=interrupted] { background: #fff0d7; color: #805006; }
+.agent-workspace .status-badge[data-state=failed] { background: #ffe4e3; color: #a32020; }
+.agent-draft p { overflow-wrap: anywhere; line-height: 1.5; }
+.agent-draft-actions { display: grid; grid-template-columns: minmax(120px, 180px) repeat(3, 44px); gap: 8px; }
+.agent-draft-actions button { height: 44px; min-width: 0; padding: 0 12px; white-space: nowrap; }
+.agent-draft-actions .agent-icon { width: 44px; padding: 0; justify-content: center; }
+.agent-edit-label { display: grid; gap: 10px; font-weight: 600; }
+.agent-json { width: 100%; height: 340px; max-height: 45dvh; min-width: 0; resize: vertical; font: 12px/1.6 monospace; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+.agent-trial li { margin-block: 8px; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .agent-columns { grid-template-columns: minmax(0, 1fr); } .agent-conversations { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 0; } .agent-conversations ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: 230px; overflow-y: auto; } .agent-content { padding-left: 0; } }
+@media (max-width: 480px) { .agent-conversations ul { grid-template-columns: minmax(0, 1fr); } .agent-draft-heading { flex-direction: column; gap: 8px; } .agent-draft-actions { grid-template-columns: minmax(0, 1fr) repeat(3, 44px); } }

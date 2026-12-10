@@ -44,5 +44,12 @@ test("local FastAPI gateway injects private auth but refuses foreign origins and
   assert.equal(seen.length, beforeVoice);
   assert.equal((await fetch(`${url}/api/voice/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Voice-Consent': 'true' }, body: Buffer.alloc(44) })).status, 200);
   assert.equal(seen.at(-1).url, '/voice/transcribe');
+  const beforeIdentity = seen.length;
+  assert.equal((await fetch(`${url}/api/identity`, { headers: { Authorization: 'Bearer attacker' } })).status, 200);
+  assert.deepEqual(seen.at(-1), { url: '/identity', authorization: 'Bearer test-only-operator-token-32-characters' });
+  assert.equal((await fetch(`${url}/api/identity/private`)).status, 404);
+  assert.equal((await fetch(`${url}/api/identity`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 404);
+  assert.equal((await fetch(`${url}/api/identity`, { headers: { Origin: 'https://foreign.invalid' } })).status, 403);
+  assert.equal(seen.length, beforeIdentity + 1);
   assert.throws(() => fastapiGateway({ target: "https://outside.invalid", token: "secret" }), /loopback/);
 });

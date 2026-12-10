@@ -4,7 +4,22 @@ An explainable browser QA agent that converts constrained English instructions i
 
 This project is being developed as a Fusemachines AI Fellowship capstone project.
 
-## Backend Integration Status
+## Current Combined Runtime
+
+The default dashboard is the complete local prototype, including its polished
+light/dark UI, Test Runner, Site Analysis, Page Agent v2/v3, draft feedback and
+experimental runs, schedules, workbook imports, evidence and history. Its API
+is `backend.app`, not the narrower native compatibility dashboard.
+
+See [combined setup and boundaries](docs/prototype-cli-integration.md).
+The existing native Python CLI and FastAPI service remain available separately.
+Page Agent also offers **CLI agent: proposer + judge**, which runs that same
+CLI loop after explicit per-plan review. No PR merge is required to try this branch.
+
+## Earlier Integration Notes
+
+The documents below describe the earlier staged integration. Where startup
+instructions differ, use the current combined setup above.
 
 The develop-based [draft integration stack](docs/develop-integration-status.md)
 tracks delivered slices and remaining work. Opt-in [Site Analysis setup and

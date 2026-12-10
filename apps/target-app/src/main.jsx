@@ -1,15 +1,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 import {
   Activity,
   Bell,
   BriefcaseBusiness,
   Building2,
+  CircleDollarSign,
   Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
-  CircleDollarSign,
   FolderKanban,
   LayoutDashboard,
   LogOut,
@@ -28,6 +27,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import "./workspace-theme.css";
+import "./demo-compat.css";
 
 const initialUsers = [
   {
@@ -162,7 +162,7 @@ function getInitialVariant() {
     : "original";
 }
 
-function App() {
+export default function App() {
   const [page, setPage] = useState(() => window.localStorage.getItem("acme-signed-in-email") ? "dashboard" : "login");
   const [theme, setTheme] = useState(() =>
     window.localStorage.getItem("browserqa-theme") === "light"
@@ -180,6 +180,7 @@ function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [plan, setPlan] = useStoredState("acme-plan", "Pro");
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -200,7 +201,6 @@ function App() {
     "acme-settings",
     initialSettings,
   );
-  const [plan, setPlan] = useStoredState("acme-plan", "Pro");
   const [projectEditor, setProjectEditor] = useState(undefined);
   const [taskProjectFilter, setTaskProjectFilter] = useState("all");
   const [playground, setPlayground] = useState({
@@ -983,10 +983,10 @@ function App() {
               canManageMembers={isAdmin}
             />
           )}
-          {page === "billing" && <BillingPage plan={plan} setPlan={setPlan} showNotice={showNotice} />}
           {page === "playground" && (
             <PlaygroundPage state={playground} setState={setPlayground} />
           )}
+          {page === "billing" && <BillingPage plan={plan} setPlan={setPlan} showNotice={showNotice} />}
           {page === "settings" && (
             <SettingsPage
               settings={settings}
@@ -1911,92 +1911,6 @@ function UserEditor({ user, onClose, onSave, variantLabel, variant }) {
   );
 }
 
-function BillingPage({ plan, setPlan, showNotice }) {
-  return <><PageHeading eyebrow="Workspace" title="Billing" description="Manage your subscription, usage, and payment details." /><section className="billing-grid"><article className="surface plan-card"><div><span className="plan-icon"><Building2 size={21} /></span><p>Current Plan</p><h2>{plan}</h2><span className="plan-price">$29 <small>/ member / month</small></span></div><button type="button" onClick={() => { const next = plan === "Pro" ? "Business" : "Pro"; setPlan(next); showNotice(`Plan changed to ${next}.`); }}>Update Plan</button></article><article className="surface usage-card"><div className="surface-heading"><div><h2>Monthly usage</h2><p>September 1–30</p></div><strong>68%</strong></div><div className="usage-bar"><span /></div><div className="usage-labels"><span>6,842 of 10,000 test runs</span><span>3,158 remaining</span></div></article></section><section className="surface payment-card"><div className="surface-heading"><div><h2>Payment Method</h2><p>Your default method for subscription charges.</p></div><button className="secondary-button" type="button" onClick={() => showNotice("Payment method editor opened.")}>Edit</button></div><div className="payment-method"><span className="card-brand">VISA</span><div><strong>Visa ending in 4242</strong><small>Expires 09/29</small></div></div></section></>;
-}
-
-function SettingsPage({ settings, setSettings }) {
-  const options = [
-    ["compactView", "Compact view", "Reduce card and row spacing to show more items without changing data."],
-    [
-      "showCompletedTasks",
-      "Show completed tasks",
-      "Include completed work in task lists.",
-    ],
-    [
-      "confirmDeletes",
-      "Confirm deletions",
-      "Ask before removing projects, tasks, or members.",
-    ],
-  ];
-  return (
-    <>
-      <PageHeading
-        eyebrow="Preferences"
-        title="Settings"
-        description="Choose how this workspace behaves."
-      />
-      <section className="surface settings-surface">
-        <div className="settings-header">
-          <h2>Workspace preferences</h2>
-          <p>Changes save automatically in this browser.</p>
-        </div>
-        {options.map(([key, label, description]) => (
-          <label className="setting-row" key={key}>
-            <div>
-              <strong>{label}</strong>
-              <span>{description}</span>
-            </div>
-            <input
-              id={`setting-${key}`}
-              aria-label={label}
-              type="checkbox"
-              checked={settings[key]}
-              onChange={() =>
-                setSettings((current) => ({ ...current, [key]: !current[key] }))
-              }
-            />
-            <i />
-          </label>
-        ))}
-        <div className="setting-select-row">
-          <div>
-            <label htmlFor="setting-home-page">Start page</label>
-            <span>Open this page after sign-in.</span>
-          </div>
-          <select
-            id="setting-home-page"
-            value={settings.homePage || "dashboard"}
-            onChange={(event) =>
-              setSettings((current) => ({ ...current, homePage: event.target.value }))
-            }
-          >
-            <option value="dashboard">Dashboard</option>
-            <option value="projects">Projects</option>
-            <option value="tasks">Tasks</option>
-          </select>
-        </div>
-        <div className="setting-select-row">
-          <div>
-            <label htmlFor="setting-task-sort">Task order</label>
-            <span>Set the default order of the Tasks list.</span>
-          </div>
-          <select
-            id="setting-task-sort"
-            value={settings.taskSort || "added"}
-            onChange={(event) =>
-              setSettings((current) => ({ ...current, taskSort: event.target.value }))
-            }
-          >
-            <option value="added">As added</option>
-            <option value="priority">Priority first</option>
-            <option value="dueDate">Due soonest</option>
-          </select>
-        </div>
-      </section>
-    </>
-  );
-}
 
 function ProfilePage({ profile, setProfile, showNotice, recordActivity }) {
   const [draft, setDraft] = useState(profile);
@@ -2186,6 +2100,93 @@ function PlaygroundPage({ state, setState }) {
   );
 }
 
+function BillingPage({ plan, setPlan, showNotice }) {
+  return <><PageHeading eyebrow="Workspace" title="Billing" description="Manage your subscription, usage, and payment details." /><section className="billing-grid"><article className="surface plan-card"><div><span className="plan-icon"><Building2 size={21} /></span><p>Current Plan</p><h2>{plan}</h2><span className="plan-price">$29 <small>/ member / month</small></span></div><button type="button" onClick={() => { const next = plan === "Pro" ? "Business" : "Pro"; setPlan(next); showNotice(`Plan changed to ${next}.`); }}>Update Plan</button></article><article className="surface usage-card"><div className="surface-heading"><div><h2>Monthly usage</h2><p>September 1–30</p></div><strong>68%</strong></div><div className="usage-bar"><span /></div><div className="usage-labels"><span>6,842 of 10,000 test runs</span><span>3,158 remaining</span></div></article></section><section className="surface payment-card"><div className="surface-heading"><div><h2>Payment Method</h2><p>Your default method for subscription charges.</p></div><button className="secondary-button" type="button" onClick={() => showNotice("Payment method editor opened.")}>Edit</button></div><div className="payment-method"><span className="card-brand">VISA</span><div><strong>Visa ending in 4242</strong><small>Expires 09/29</small></div></div></section></>;
+}
+
+function SettingsPage({ settings, setSettings }) {
+  const options = [
+    ["compactView", "Compact view", "Reduce card and row spacing to show more items without changing data."],
+    [
+      "showCompletedTasks",
+      "Show completed tasks",
+      "Include completed work in task lists.",
+    ],
+    [
+      "confirmDeletes",
+      "Confirm deletions",
+      "Ask before removing projects, tasks, or members.",
+    ],
+  ];
+  return (
+    <>
+      <PageHeading
+        eyebrow="Preferences"
+        title="Settings"
+        description="Choose how this workspace behaves."
+      />
+      <section className="surface settings-surface">
+        <div className="settings-header">
+          <h2>Workspace preferences</h2>
+          <p>Changes save automatically in this browser.</p>
+        </div>
+        {options.map(([key, label, description]) => (
+          <label className="setting-row" key={key}>
+            <div>
+              <strong>{label}</strong>
+              <span>{description}</span>
+            </div>
+            <input
+              id={`setting-${key}`}
+              aria-label={label}
+              type="checkbox"
+              checked={settings[key]}
+              onChange={() =>
+                setSettings((current) => ({ ...current, [key]: !current[key] }))
+              }
+            />
+            <i />
+          </label>
+        ))}
+        <div className="setting-select-row">
+          <div>
+            <label htmlFor="setting-home-page">Start page</label>
+            <span>Open this page after sign-in.</span>
+          </div>
+          <select
+            id="setting-home-page"
+            value={settings.homePage || "dashboard"}
+            onChange={(event) =>
+              setSettings((current) => ({ ...current, homePage: event.target.value }))
+            }
+          >
+            <option value="dashboard">Dashboard</option>
+            <option value="projects">Projects</option>
+            <option value="tasks">Tasks</option>
+          </select>
+        </div>
+        <div className="setting-select-row">
+          <div>
+            <label htmlFor="setting-task-sort">Task order</label>
+            <span>Set the default order of the Tasks list.</span>
+          </div>
+          <select
+            id="setting-task-sort"
+            value={settings.taskSort || "added"}
+            onChange={(event) =>
+              setSettings((current) => ({ ...current, taskSort: event.target.value }))
+            }
+          >
+            <option value="added">As added</option>
+            <option value="priority">Priority first</option>
+            <option value="dueDate">Due soonest</option>
+          </select>
+        </div>
+      </section>
+    </>
+  );
+}
+
 function EmptyMessage({ message }) {
   return <p className="empty-message">{message}</p>;
 }
@@ -2265,5 +2266,3 @@ function Toast({ message }) {
     </div>
   );
 }
-
-createRoot(document.getElementById("root")).render(<App />);

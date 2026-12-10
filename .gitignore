@@ -25,3 +25,10 @@ server/data/*.json
 server/server/data/
 server/**/data/*.json
 server/**/data/screenshots/
+server/data/auth/
+server/data/visual/
+server/data/encryption.key
+server/data/traces/
+.playwright-cli/
+.pytest_cache/
+*.pyc

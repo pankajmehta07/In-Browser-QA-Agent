@@ -8,6 +8,8 @@ import ArtifactPanel from './ArtifactPanel.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import { apiRequest, jsonRequest, API_BASE_URL } from "./api.js";
 import { dataRequest, definitionBody, deleteSelection, executionRequest, submitJob, terminalJob } from "./fastapi-client.js";
+import "./native-base.css";
+import "./native-theme.css";
 import "./fastapi-workspace.css";
 import './workspace-refresh.css';
 

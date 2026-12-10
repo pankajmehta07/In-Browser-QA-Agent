@@ -269,6 +269,7 @@ async def process_natural_language_instruction(
     dry_run: bool,
     conversation_history: list[dict[str, str]] | None = None,
     session_state: dict | None = None,
+    interaction=None,
 ):
     """Observe, act, and replan toward a question or QA goal on an open session."""
     session_state = session_state if session_state is not None else {}
@@ -290,6 +291,8 @@ async def process_natural_language_instruction(
         monitor = session_state["monitor"] = PageMonitor(session.page)
 
     for planning_turn in range(MAX_PLANNING_TURNS + 1):
+        if interaction is not None:
+            await interaction.checkpoint()
         remaining_actions = MAX_TOTAL_ACTIONS - len(action_history)
         final_response_only = remaining_actions == 0 or planning_turn == MAX_PLANNING_TURNS
         log_info(
@@ -354,6 +357,8 @@ async def process_natural_language_instruction(
             }
             if revision_requests:
                 agent_context["user_revision_requests"] = list(revision_requests)
+            if interaction is not None:
+                await interaction.observation(session.page.url, page_title, len(snapshot.nodes))
             response, _ = await respond_to_instruction(
                 instruction, snapshot, page_title, page_text,
                 (conversation_history or [])[-12:], agent_context,
@@ -396,9 +401,12 @@ async def process_natural_language_instruction(
                     {"role": "user", "content": instruction},
                     {"role": "assistant", "content": response.history_content},
                 ])
-            console.print("[bold]Answer[/bold]" if response.kind == "answer" else "[bold]Outcome[/bold]")
-            console.print(response.answer or "", markup=False)
-            if response.kind == "answer":
+            if interaction is not None:
+                await interaction.finish(response)
+            else:
+                console.print("[bold]Answer[/bold]" if response.kind == "answer" else "[bold]Outcome[/bold]")
+                console.print(response.answer or "", markup=False)
+            if response.kind == "answer" and interaction is None:
                 for url in dict.fromkeys(response.sources or [session.page.url]):
                     console.print(f"Source: {url}", markup=False)
             return
@@ -430,7 +438,7 @@ async def process_natural_language_instruction(
             continue
 
         review = None
-        if not is_read_only_navigation(parse_result.steps, known_urls):
+        if interaction is not None or not is_read_only_navigation(parse_result.steps, known_urls):
             review = await judge_plan(
                 instruction, parse_result.steps, snapshot, page_title, page_text,
                 proposed_by=response.proposed_by,
@@ -449,9 +457,12 @@ async def process_natural_language_instruction(
             return
 
         if review:
-            print_proposed_plan(parse_result.steps)
-            print_plan_review(review)
-            decision, revision = request_plan_approval(review)
+            if interaction is not None:
+                decision, revision = await interaction.review(parse_result.steps, review)
+            else:
+                print_proposed_plan(parse_result.steps)
+                print_plan_review(review)
+                decision, revision = request_plan_approval(review)
             if decision == "stop":
                 log_warning("Plan not approved. No actions from this plan were executed.")
                 return
@@ -508,6 +519,8 @@ async def process_natural_language_instruction(
 
             log_info(f"Agent action {len(action_history) + 1}/{MAX_TOTAL_ACTIONS}: {step.action} {step.target}")
             try:
+                if interaction is not None:
+                    await interaction.before_action(step)
                 run_result, root_cause = await run_steps(
                     session.page, [step], allow_llm_fallback=False, attempted_clicks=attempted_clicks,
                 )
@@ -517,7 +530,8 @@ async def process_natural_language_instruction(
                 plan_failed = True
                 break
             await monitor.settle()
-            print_run_result(run_result)
+            if interaction is None:
+                print_run_result(run_result)
 
             observation: dict = {"browser_events": monitor.drain()}
             if session.page.url == url_before:
@@ -535,7 +549,7 @@ async def process_natural_language_instruction(
                 if step.action == "click":
                     observation["invalid_fields"] = await collect_invalid_fields(session.page)
             observation = {key: value for key, value in observation.items() if value}
-            if observation:
+            if observation and interaction is None:
                 _log_observation(observation)
 
             action_record = {
@@ -550,8 +564,10 @@ async def process_natural_language_instruction(
             action_history.append(action_record)
             session_actions.append(action_record)
             del session_actions[:-MAX_TOTAL_ACTIONS]
+            if interaction is not None:
+                await interaction.after_action(action_record)
 
-            if root_cause:
+            if root_cause and interaction is None:
                 print_root_cause(root_cause)
             if run_result.status != "passed":
                 failed = run_result.steps[0]
@@ -638,7 +654,8 @@ async def process_natural_language_instruction(
         log_info("Page-local plan completed. Asking the LLM whether to continue or return a final outcome.")
 
     log_warning("Agent stopped without a valid final answer or outcome. The task may be incomplete.")
-    console.print(f"Last page: {session.page.url}", markup=False)
+    if interaction is None:
+        console.print(f"Last page: {session.page.url}", markup=False)
 
 
 def _clean_browser_error(error) -> str:

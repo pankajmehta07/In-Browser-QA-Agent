@@ -30,8 +30,13 @@ async def _scope(page):
     return visible[0] if visible else page
 
 
-async def _find(scope, target, *, hidden=False):
-    strategies = [(scope.get_by_label(target, exact=True), f'label="{target}"')]
+async def _find(scope, target, *, hidden=False, action=None):
+    strategies = []
+    if action in {"click", "double_click", "confirm_click"}:
+        interactive = scope.get_by_role("button", name=target, exact=True).or_(
+            scope.get_by_role("link", name=target, exact=True))
+        strategies.append((interactive, f'interactive-name="{target}"'))
+    strategies.append((scope.get_by_label(target, exact=True), f'label="{target}"'))
     roles = scope.get_by_role("button", name=target, exact=True, include_hidden=hidden)
     for role in ("link", "textbox", "combobox", "checkbox", "radio", "slider", "spinbutton", "heading"):
         roles = roles.or_(scope.get_by_role(role, name=target, exact=True, include_hidden=hidden))
@@ -133,7 +138,7 @@ async def _perform(page, step, expected_origin):
     if action == "goto":
         await expect(scope.get_by_role("heading", name=target, exact=True)).to_be_visible(timeout=TIMEOUT)
         return {"selector_used": f'role=heading[name="{target}"]'}
-    locator, selector = await _find(scope, target, hidden=action == "check_hidden")
+    locator, selector = await _find(scope, target, hidden=action == "check_hidden", action=action)
     if action == "check_hidden":
         if locator is not None:
             await expect(locator).to_be_hidden(timeout=TIMEOUT)

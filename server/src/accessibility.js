@@ -91,6 +91,14 @@ export async function extractAccessibilitySnapshot(page) {
           );
         }
 
+        if (element.tagName.toLowerCase() === "a") {
+          const imageAlt = element.querySelector("img[alt]")?.getAttribute("alt");
+          if (imageAlt?.trim()) return safeText(imageAlt);
+        }
+
+        const title = element.getAttribute("title");
+        if (title?.trim()) return safeText(title);
+
         return safeText(element.innerText || element.textContent);
       }
 

@@ -1,4 +1,5 @@
 import { validateSteps } from "./actionSchema.js";
+import { parseFindingInstruction } from "./findingInstructions.js";
 
 export function parseInstruction(instruction) {
   const lines = instruction
@@ -6,22 +7,29 @@ export function parseInstruction(instruction) {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  return validateSteps(lines.flatMap((line) => {
-    const navigation = line.replace(/\.$/, "").match(
-      /^(?:go\s*to|navigate to) (.+?) on (https?:\/\/\S+)$/i,
-    );
-    if (navigation) {
-      return [
-        { action: "goto", target: navigation[2] },
-        { action: "goto", target: navigation[1] },
-      ];
-    }
-    return [parseLine(line)];
+  return validateSteps(lines.flatMap(line => {
+    const navigation = line.replace(/\.$/, "").match(/^(?:go\s*to|navigate to) (.+?) on (https?:\/\/\S+)$/i);
+    return navigation ? [{ action: "goto", target: navigation[2] }, { action: "goto", target: navigation[1] }] : [parseLine(line)];
   }));
 }
 
 function parseLine(line) {
   const cleanLine = line.replace(/\.$/, "");
+  if (/(?:[,;.!?]\s*|\b(?:and|then)\s+)(?:then\s+)?(?:go to|open|navigate|visit|type|enter|fill|click|press|select|check|verify|create|add|submit|log\s*in|sign\s*in)\b/i.test(cleanLine)) {
+    throw new Error(`Unsupported instruction line: "${line}"`);
+  }
+  const navigate = cleanLine.match(/^open url (https?:\/\/\S+)$/i);
+  if (navigate) return { action: "navigate", target: navigate[1] };
+  const urlCheck = cleanLine.match(/^check that url contains (.+)$/i);
+  if (urlCheck) return { action: "check_url", value: urlCheck[1] };
+
+  const findingInstruction = parseFindingInstruction(cleanLine);
+  if (findingInstruction) return findingInstruction;
+
+  const findingMatch = cleanLine.match(/^check that finding (\S+) on (\S+) is resolved$/i);
+  if (findingMatch) {
+    return { action: "check_finding", rule: findingMatch[1], location: findingMatch[2] };
+  }
 
   const goToMatch = cleanLine.match(/^(?:go\s*to|navigate to) (.+)$/i);
   if (goToMatch) {
@@ -66,6 +74,9 @@ function parseLine(line) {
 
   const checkControlMatch = cleanLine.match(/^check (?!that\b)(.+)$/i);
   if (checkControlMatch) {
+    if (/[:]|\b(?:flow|using|with|named|works|working|succeeds)\b/i.test(checkControlMatch[1])) {
+      throw new Error(`Unsupported instruction line: "${line}"`);
+    }
     return { action: "check", target: checkControlMatch[1] };
   }
 
@@ -78,6 +89,10 @@ function parseLine(line) {
     };
   }
 
+  if (/^press escape$/i.test(cleanLine)) {
+    return { action: "press_escape" };
+  }
+
   const hoverMatch = cleanLine.match(/^hover over (.+)$/i);
   if (hoverMatch) {
     return { action: "hover", target: hoverMatch[1] };
@@ -88,7 +103,7 @@ function parseLine(line) {
     return { action: "wait_for", target: waitMatch[1] };
   }
 
-  const clickMatch = cleanLine.match(/^click (.+)$/i);
+  const clickMatch = cleanLine.match(/^click (?:on )?(.+)$/i);
   if (clickMatch) {
     return {
       action: "click",
@@ -145,6 +160,11 @@ function parseLine(line) {
       target: valueMatch[1],
       value: valueMatch[2],
     };
+  }
+
+  const pageTitleMatch = cleanLine.match(/^check that page title contains (.+)$/i);
+  if (pageTitleMatch) {
+    return { action: "check_page_title", value: pageTitleMatch[1] };
   }
 
   const containsMatch = cleanLine.match(/^check that (.+) contains (.+)$/i);

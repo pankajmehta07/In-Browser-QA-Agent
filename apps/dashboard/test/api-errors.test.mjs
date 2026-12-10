@@ -8,6 +8,7 @@ let server, browser, baseUrl;
 
 before(async () => {
   server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
+    define: { "import.meta.env.VITE_DASHBOARD_BACKEND": JSON.stringify("fastapi") },
     logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
   await server.listen();
   baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;

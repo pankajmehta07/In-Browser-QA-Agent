@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "frozen": "2026-11-16",
+  "applications": [
+    {"id":"inventory","category":"crud","split":"development","goals":["Test adding a stock item","Test required item-name validation","Test independent item deletion"],"bugs":["required","delete"]},
+    {"id":"board","category":"crud","split":"heldout","goals":["Test creating a work item","Test completion and filtering","Test an independent work-item rename"],"bugs":["filter","rename"]},
+    {"id":"basket","category":"commerce","split":"development","goals":["Test basket quantity limits","Test subtotal after quantity changes","Test removing an item from the basket"],"bugs":["total","remove"]},
+    {"id":"booking","category":"commerce","split":"heldout","goals":["Test the reservation form","Test required arrival-date validation","Test room selection and quoted price"],"bugs":["required","quote"]},
+    {"id":"articles","category":"content","split":"development","goals":["Test article search","Test a search with no matches","Test clearing the search"],"bugs":["empty","clear"]},
+    {"id":"directory","category":"content","split":"heldout","goals":["Test the knowledge directory navigation","Test pagination and result content","Test topic selection in the custom menu"],"bugs":["page","topic"]},
+    {"id":"signin","category":"authentication","split":"development","goals":["Test sign in with a dedicated test account","Test native required-field validation","Test password visibility without submitting"],"bugs":["required","visibility"]},
+    {"id":"portal","category":"authentication","split":"heldout","goals":["Test account access and rejection outcomes","Test required account-name validation","Test signing out after authenticated access"],"bugs":["required","signout"]}
+  ]
+}
