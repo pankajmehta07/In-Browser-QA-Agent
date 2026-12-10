@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BookOpenCheck, Copy, FlaskConical, History, Menu, Pencil, Play, Plus, RefreshCw, Save, Shield, Sparkles, Square, Trash2, X } from "lucide-react";
+import { BookOpenCheck, Copy, FlaskConical, History, Menu, Pencil, Play, Plus, RefreshCw, Save, Shield, Sparkles, Square, Trash2, X, PanelLeftClose, PanelLeftOpen, Moon, Sun } from "lucide-react";
 import SiteAnalysisPanel from "./SiteAnalysisPanel.jsx";
 import PageAgentPanel from './PageAgentPanel.jsx';
 import VoiceInput from './VoiceInput.jsx';
@@ -9,6 +9,7 @@ import ImportPanel from './ImportPanel.jsx';
 import { apiRequest, jsonRequest, API_BASE_URL } from "./api.js";
 import { dataRequest, definitionBody, deleteSelection, executionRequest, submitJob, terminalJob } from "./fastapi-client.js";
 import "./fastapi-workspace.css";
+import './workspace-refresh.css';
 
 const views = [["runner", "Test Runner", FlaskConical], ["analysis", "Site Analysis", Shield], ['agent', 'Page Agent', Sparkles], ["tests", "Test Library", BookOpenCheck], ["history", "Run History", History]];
 const blank = () => ({ name: "", instruction: "", variant: "original", reruns: 1, plan: "",
@@ -20,6 +21,7 @@ const actions = ["goto", "navigate", "type", "clear", "click", "double_click", "
 const emptyPlan = () => ({ schema_version: 2, setup: [], steps: [], cleanup: [] });
 function parseObject(text) { try { const value = JSON.parse(text); return value && typeof value === "object" && !Array.isArray(value) ? value : null; } catch { return null; } }
 const rememberedJob = () => { try { return sessionStorage.getItem("browserqa.fastapi.job") || ""; } catch { return ""; } };
+const preference = (name, fallback) => { try { return localStorage.getItem('browserqa.workspace.' + name) || fallback; } catch { return fallback; } };
 function unchanged(form, saved) {
   if (!saved) return false;
   try { return JSON.stringify(definitionBody(form)) === JSON.stringify({ name: saved.name, instruction: saved.instruction,
@@ -41,6 +43,9 @@ function Consent({ title, children, busy, onCancel, onConfirm }) {
 }
 
 export default function FastAPIWorkspace() {
+  const [compact, setCompact] = useState(() => preference('compact', 'false') === 'true');
+  const [theme, setTheme] = useState(() => preference('theme', 'light') === 'dark' ? 'dark' : 'light');
+  const [identity, setIdentity] = useState(null);
   const [view, setView] = useState("runner"), [mobile, setMobile] = useState(false);
   const [tests, setTests] = useState([]), [runs, setRuns] = useState([]), [metrics, setMetrics] = useState(null);
   const [selected, setSelected] = useState([]), [search, setSearch] = useState("");
@@ -52,6 +57,8 @@ export default function FastAPIWorkspace() {
   const [watchVersion, setWatchVersion] = useState(0);
   const inFlight = useRef(false), loadedResult = useRef(null);
   const active = jobId && !terminalJob(job);
+  useEffect(() => { try { localStorage.setItem('browserqa.workspace.compact', String(compact)); localStorage.setItem('browserqa.workspace.theme', theme); } catch {} }, [compact, theme]);
+  useEffect(() => { let disposed = false; apiRequest('/identity').then(value => { if (!disposed) setIdentity(value); }).catch(() => {}); return () => { disposed = true; }; }, []);
   const change = (key, value) => { setForm(current => ({ ...current, [key]: value })); setPreview(null); };
 
   async function perform(action) {
@@ -139,16 +146,17 @@ export default function FastAPIWorkspace() {
   const visible = tests.filter(row => `${row.name} ${row.instruction} ${row.configuration?.category || ""}`.toLowerCase().includes(search.toLowerCase()));
   const nav = id => { setView(id); setMobile(false); };
 
-  return <main className="app-shell fast-workspace">
+  return <main className="app-shell fast-workspace" data-theme={theme} data-compact={String(compact)}>
     <aside className={`app-sidebar ${mobile ? "open" : ""}`}>
       <div className="product-brand"><span><Sparkles size={18} /></span><div><strong>BrowserQA</strong><small>Agent Console</small></div></div>
       <button className="mobile-close icon-button" aria-label="Close navigation" onClick={() => setMobile(false)}><X size={20} /></button>
-      <nav aria-label="QA Agent navigation">{views.map(([id, name, Icon]) => <button key={id} className={view === id ? "active" : ""} onClick={() => nav(id)}><Icon size={18} />{name}</button>)}</nav>
+      <nav aria-label="QA Agent navigation">{views.map(([id, name, Icon]) => <button key={id} aria-label={name} aria-current={view === id ? 'page' : undefined} title={name} className={view === id ? "active" : ""} onClick={() => nav(id)}><Icon size={18} aria-hidden="true" /><span className="workspace-nav-label">{name}</span></button>)}</nav>
+      <button type="button" className="workspace-nav-toggle secondary-button" aria-label={compact ? 'Expand navigation' : 'Collapse navigation'} title={compact ? 'Expand navigation' : 'Collapse navigation'} onClick={() => setCompact(value => !value)}>{compact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span className="workspace-nav-label">Compact navigation</span></button>
       <div className="sidebar-footer"><span className="environment-status">FastAPI workspace</span></div>
     </aside>
     {mobile && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     <section className="app-workspace">
-      <header className="topbar"><div><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></button><strong>{views.find(row => row[0] === view)[1]}</strong></div><span>{online ? "Backend connected" : "Backend unavailable"}</span></header>
+      <header className="topbar"><div><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></button><strong>{views.find(row => row[0] === view)[1]}</strong></div><div className="workspace-toolbar"><span className="workspace-connection" data-online={String(online)}>{online ? "Backend connected" : "Backend unavailable"}</span>{identity?.role && <span className="workspace-role">{identity.role}</span>}<button type="button" className="icon-button" aria-label={theme === 'dark' ? 'Use light appearance' : 'Use dark appearance'} title={theme === 'dark' ? 'Use light appearance' : 'Use dark appearance'} onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button></div></header>
       <div className="page-container">
         {error && <p className="error-banner" role="alert">{error}</p>}{notice && <p className="fast-notice" role="status">{notice}</p>}
         {view === "analysis" && <SiteAnalysisPanel Dialog={Consent} />}
@@ -247,6 +255,7 @@ function RunEvidence({ row }) {
   return <article><h2>{row.status}</h2><p>Run {row.id} · Revision {result.testRevision ?? "legacy"}</p>{result.errorMessage && <p className="error-banner">{result.errorMessage}</p>}
     {result.cleanupStatus && <p>Cleanup: {result.cleanupStatus} {result.cleanupError}</p>}
     <ol className="fast-steps">{result.steps?.map((step, index) => <li key={index}><strong>{step.phase || "test"} · {step.name}</strong><span>{step.status}</span>{step.error && <p>{step.error}</p>}</li>)}</ol>
+    <details><summary>Execution diagnostics</summary>{result.steps?.map((step, index) => <section className="execution-diagnostic" key={index}><h3>{step.name || step.action}</h3><dl>{[['Phase', step.phase], ['Target', step.target], ['Resolved target', step.selectorUsed], ['Strategy', step.resolutionStrategy], ['Confidence', step.confidence], ['Duration (ms)', step.durationMs], ['Healed', step.wasHealed]].filter(([, value]) => value != null).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl>{step.resolutionAttempts?.length > 0 && <pre>{format(step.resolutionAttempts)}</pre>}</section>)}</details>
     <a className="secondary-button" href={`${API_BASE_URL}/compat/runs/${row.id}/screenshot`} target="_blank" rel="noreferrer">Failure screenshot</a>
     <ArtifactPanel row={row} />
     <details><summary>Recorded result</summary><pre>{format(result)}</pre></details>

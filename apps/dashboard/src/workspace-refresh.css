@@ -1,0 +1,61 @@
+.fast-workspace { --ink: #252c30; --muted: #626e75; --line: #dce2e5; --soft-line: #edf0f2; --surface: #fff; --workspace-bg: #f6f8f9; --sky: #167765; --sky-dark: #115c4e; --sky-soft: #e4f3ec; --button-ink: #fff; background: var(--workspace-bg); letter-spacing: 0; }
+.app-shell.fast-workspace { min-height: 100dvh; background: var(--workspace-bg); }
+.app-shell.fast-workspace, .app-shell.fast-workspace h1, .app-shell.fast-workspace h2, .app-shell.fast-workspace h3, .app-shell.fast-workspace button, .app-shell.fast-workspace strong { font-family: 'DM Sans', Arial, sans-serif; }
+.fast-workspace[data-theme=dark] { color-scheme: dark; --ink: #e8edef; --muted: #afb9bf; --line: #3b4449; --soft-line: #30383d; --surface: #242b2f; --workspace-bg: #191f22; --sky: #9cddbe; --sky-dark: #b3e8cf; --sky-soft: #304c40; --button-ink: #172d24; color: var(--ink); }
+.fast-workspace .app-workspace { background: var(--workspace-bg); color: var(--ink); }
+.fast-workspace .app-sidebar { background: #202a2e; border-color: #364247; padding: 24px 14px 18px; }
+.fast-workspace .product-brand { margin-bottom: 32px; }
+.fast-workspace .product-brand > span { background: #afe5cb; color: #17352b; }
+.fast-workspace .app-sidebar nav button { position: relative; gap: 12px; min-height: 48px; }
+.fast-workspace .app-sidebar nav button.active { background: #34564b !important; box-shadow: inset 3px 0 #afe5cb; }
+.fast-workspace .workspace-nav-toggle.secondary-button { margin-top: 28px; padding-inline: 13px; justify-content: flex-start; color: #d8e4df !important; border-color: #4b6058 !important; background: transparent !important; }
+.fast-workspace .topbar { background: var(--surface); min-height: 72px; height: auto; padding-block: 10px; }
+.fast-workspace .workspace-toolbar { gap: 14px; min-width: 0; }
+.workspace-connection { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.workspace-connection::before { content: ''; width: 7px; height: 7px; flex-shrink: 0; background: #9b6a29; border-radius: 50%; }
+.workspace-connection[data-online=true]::before { background: #399a78; }
+.workspace-role { font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); padding-left: 12px; }
+.fast-workspace .page-container { padding: 28px; max-width: 1600px; }
+.fast-workspace .page-header h1 { font-size: 28px; }
+.fast-workspace h1, .fast-workspace h2, .fast-workspace h3 { color: var(--ink); }
+.fast-workspace .stat-card { background: var(--surface); border-radius: 6px; min-height: 108px; border-top: 3px solid #26816b; padding: 16px 20px; }
+.fast-workspace .stat-card:nth-child(2) { border-top-color: #407b9c; }
+.fast-workspace .stat-card:nth-child(3) { border-top-color: #b78c3f; }
+.fast-workspace .stat-card:nth-child(4) { border-top-color: #837292; }
+.fast-workspace .stat-card strong { font-size: 28px; color: var(--ink); }
+.fast-workspace .surface, .fast-workspace .fast-library, .fast-workspace .fast-consent { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.fast-workspace input:not([type=checkbox]):not([type=radio]), .fast-workspace textarea, .fast-workspace select { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.fast-workspace button:not(.secondary-button):not(.icon-button):not(.danger-button):not(.mobile-close):not(.mobile-menu) { color: var(--button-ink); }
+.fast-workspace .secondary-button { color: var(--ink) !important; background: var(--surface) !important; border-color: var(--line) !important; }
+.fast-workspace .secondary-button:hover { background: var(--sky-soft) !important; }
+.fast-workspace .icon-button { color: var(--ink); }
+.fast-workspace .icon-button:hover { background: var(--sky-soft); }
+.fast-workspace .fast-consent::backdrop { background: rgb(5 12 14 / 62%); }
+.fast-workspace .agent-conversation span, .fast-workspace .agent-basis, .fast-workspace .agent-drafts h2 span { color: var(--muted); }
+.fast-workspace[data-theme=dark] .agent-workspace .agent-conversations .agent-conversation.secondary-button[aria-pressed=true] { background: #304c40 !important; }
+.fast-workspace[data-theme=dark] .analysis-history-row.selected { background: #304c40; }
+.fast-workspace[data-theme=dark] .analysis-review { background: #294538; color: var(--ink); }
+.fast-workspace[data-theme=dark] .fast-notice { background: #294538; color: #d7f0e0; }
+.fast-workspace[data-theme=dark] .error-banner { background: #4b292c; color: #ffdce0; }
+.fast-workspace .execution-diagnostic { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.execution-diagnostic dl { display: grid; gap: 8px; font-size: 13px; }
+.execution-diagnostic dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; }
+.execution-diagnostic dt { color: var(--muted); }
+.execution-diagnostic dd { margin: 0; overflow-wrap: anywhere; }
+@media(min-width: 781px) {
+  .fast-workspace[data-compact=true] { grid-template-columns: 76px minmax(0, 1fr); }
+  .fast-workspace[data-compact=true] .app-sidebar { padding-inline: 12px; }
+  .fast-workspace[data-compact=true] .product-brand { margin-inline: 5px; }
+  .fast-workspace[data-compact=true] .product-brand > div, .fast-workspace[data-compact=true] .workspace-nav-label, .fast-workspace[data-compact=true] .sidebar-footer { display: none; }
+  .fast-workspace[data-compact=true] .app-sidebar nav button, .fast-workspace[data-compact=true] .workspace-nav-toggle.secondary-button { padding-inline: 0; justify-content: center !important; width: 50px; }
+}
+@media(max-width: 780px) {
+  .fast-workspace .workspace-nav-toggle { display: none !important; }
+  .fast-workspace .page-container { padding: 20px 14px; }
+  .fast-workspace .topbar { padding-inline: 14px; gap: 8px; }
+  .fast-workspace .workspace-toolbar { gap: 8px; }
+  .workspace-connection { font-size: 11px; max-width: 130px; }
+  .workspace-role { display: none; }
+  .fast-workspace .stat-card { padding: 14px; }
+}
+@media(prefers-reduced-motion: reduce) { .fast-workspace *, .fast-workspace *::before, .fast-workspace *::after { transition: none !important; animation: none !important; } }

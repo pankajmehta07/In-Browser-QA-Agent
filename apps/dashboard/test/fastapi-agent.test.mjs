@@ -79,6 +79,17 @@ async function setup(t, viewport = { width: 1440, height: 1050 }, voice = false)
 
 async function select(page) { await page.getByRole('button', { name: /Test catalog search.*completed/ }).click(); }
 
+test('dark Page Agent keeps selected conversations legible and draft controls stable', async t => {
+  const { page } = await setup(t); await select(page);
+  await page.getByRole('button', { name: 'Use dark appearance', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Test catalog search.*completed/ })).toHaveCSS('background-color', 'rgb(48, 76, 64)');
+  await expect(page.getByRole('button', { name: 'Run draft', exact: true })).toBeVisible();
+  if (process.env.BROWSERQA_CAPTURE_UI === '1') {
+    const directory = fileURLToPath(new URL('../../../output/playwright/', import.meta.url)); await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: directory + 'agent-dark-desktop.png', fullPage: true });
+  }
+});
+
 test('voice consent produces an editable preview without submitting or overwriting instructions', async t => {
   const { page, state } = await setup(t, { width: 390, height: 844 }, true);
   await page.getByLabel('Testing goal', { exact: true }).fill('Original goal');
