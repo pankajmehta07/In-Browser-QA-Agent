@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from parser import llm_client
+from tests.ai_fixtures import MemoryAiStore
 
 
 class LLMClientRoutingTests(unittest.IsolatedAsyncioTestCase):
@@ -13,6 +14,7 @@ class LLMClientRoutingTests(unittest.IsolatedAsyncioTestCase):
         })
         env.start()
         self.addCleanup(env.stop)
+        self.enterContext(patch("stores.ai_store.PostgresAiStore", return_value=MemoryAiStore()))
         llm_client.set_provider("groq")
 
     async def _complete(self, responses: dict):
@@ -20,7 +22,7 @@ class LLMClientRoutingTests(unittest.IsolatedAsyncioTestCase):
 
         def mocked(group, provider, model):
             deployment = original(group, provider, model)
-            deployment["litellm_params"]["mock_response"] = responses[group]
+            deployment["litellm_params"]["mock_response"] = responses.get(group, "unused role fixture")
             return deployment
 
         with patch.object(llm_client, "_deployment", mocked):

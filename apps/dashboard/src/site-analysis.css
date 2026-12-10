@@ -1,0 +1,44 @@
+.analysis-workspace { min-width: 0; }
+.analysis-workspace h1 { font-size: 28px; }
+.analysis-workspace h2 { font-size: 18px; margin: 0 0 12px; }
+.analysis-workspace h3 { font-size: 16px; }
+.analysis-workspace p, .analysis-workspace code, .analysis-workspace li { overflow-wrap: anywhere; }
+.analysis-controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; padding-block: 20px; border-block: 1px solid var(--line); margin-bottom: 24px; }
+.analysis-target { display: block; font-size: 14px; overflow-wrap: anywhere; max-width: 100%; }
+.analysis-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.analysis-profiles { border: 0; display: flex; gap: 16px; padding: 0; margin: 0; flex-wrap: wrap; }
+.analysis-profiles legend { font-size: 12px; margin-bottom: 8px; color: var(--muted); }
+.analysis-profiles label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.analysis-profiles input { width: 16px; height: 16px; }
+.analysis-number { display: grid; gap: 6px; font-size: 12px; }
+.analysis-number input { width: 80px; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; }
+.analysis-probe-fields { display: flex; flex-wrap: wrap; width: 100%; gap: 16px; }
+.analysis-probe-fields label { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; }
+.analysis-probe-fields input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--line); padding: 10px; border-radius: 6px; font: inherit; }
+.analysis-layout { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 28px; }
+.analysis-history { min-width: 0; border-right: 1px solid var(--line); padding-right: 20px; }
+.analysis-history h2 span { color: var(--muted); font-size: 13px; margin-left: 8px; }
+.fast-workspace .analysis-history-row { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: 8px; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 16px 10px; color: var(--ink); }
+.analysis-history-row strong { font-size: 13px; overflow-wrap: anywhere; }
+.analysis-history-row span { color: var(--muted); font-size: 12px; }
+.fast-workspace .analysis-history-row.selected { background: #e3f2e9; border-left: 3px solid #147d52; }
+.analysis-report { min-width: 0; }
+.analysis-report-header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+.analysis-report-header p { color: var(--muted); font-size: 12px; }
+.analysis-report-header .secondary-button { font-size: 13px; }
+.analysis-report-header .header-actions { align-items: center; align-self: flex-start; }
+.analysis-report-header a.secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; text-decoration: none; font-weight: 600; }
+.analysis-status { display: inline-block; color: #825300; background: #fff2d6; padding: 4px 7px; border-radius: 4px; margin-right: 8px; }
+.analysis-findings article { padding-block: 20px; border-bottom: 1px solid var(--line); scroll-margin-top: 24px; }
+.analysis-findings article > div { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
+.analysis-recheck { margin-top: 14px; }
+.analysis-severity { color: #825300; background: #fff2d6; padding: 3px 7px; border-radius: 4px; }
+.analysis-severity.high { color: #9f2525; background: #ffe6e6; }
+.analysis-progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+.analysis-progress > div:first-child { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.analysis-review { border-left: 3px solid #147d52; background: #eaf6ef; padding: 1px 18px 12px; margin-top: 18px; }
+.analysis-review a { overflow-wrap: anywhere; }
+.analysis-diagnostics { margin-block: 24px; font-size: 14px; line-height: 1.7; }
+.analysis-workspace details { padding-block: 14px; border-top: 1px solid var(--line); }
+@media (max-width: 980px) { .analysis-layout { grid-template-columns: 1fr; } .analysis-history { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 20px; } }
+@media (max-width: 480px) { .analysis-controls { gap: 16px; } .analysis-controls > div:first-child { width: 100%; } .analysis-report-header .header-actions { width: 100%; } .analysis-report-header .secondary-button { flex: 1 1 140px; justify-content: center; } }

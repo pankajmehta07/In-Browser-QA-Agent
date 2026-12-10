@@ -1,16 +1,17 @@
 """Explicit saved-plan execution, isolated from the legacy instruction pipeline."""
 
-import re
 import os
 import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 from core.browser import close_browser, launch_browser, navigate_to
 from core.run_evidence import capture_screenshot
+from core.job_control import checkpoint, execution_job
+from core.target_sessions import load_session, canonical_origin
 from core.control_actions import run_control_step
+from core.plan_lifecycle import bind_plan, execution_options, plan_settings, origin as _origin, ExecutionPreflightError
 from parser.models import ParsedStep
 from parser.step_runner import run_steps
 from parser.test_plan import TestPlan
@@ -26,6 +27,13 @@ class PlanPersistenceError(RuntimeError):
     pass
 
 
+class PlanExecutionInterrupted(RuntimeError):
+    def __init__(self, completed_runs, planned_runs):
+        self.completed_runs = deepcopy(completed_runs)
+        self.planned_runs = planned_runs
+        super().__init__("Execution was interrupted; website changes may have occurred. Do not automatically retry.")
+
+
 @dataclass(frozen=True)
 class PreparedPlan:
     test_id: str
@@ -34,18 +42,12 @@ class PreparedPlan:
     plan: TestPlan
 
 
-def _origin(url):
-    parsed = urlsplit(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("The configured target must be an HTTP(S) URL without credentials")
-    return parsed.scheme, parsed.hostname.lower(), parsed.port or (443 if parsed.scheme == "https" else 80)
-
-
 async def execute_plan(page, plan: TestPlan, *, expected_origin=None):
     started = time.perf_counter()
     steps, phases = [], {}
     root_cause = None
     setup_failed = False
+    failure_evidence = []
     for phase, configured in (("setup", plan.setup), ("test", plan.steps), ("cleanup", plan.cleanup)):
         info = {"status": "passed" if configured else "not_configured", "configured_steps": len(configured), "executed_steps": 0}
         phases[phase] = info
@@ -53,6 +55,7 @@ async def execute_plan(page, plan: TestPlan, *, expected_origin=None):
             info["status"] = "skipped"
             continue
         for number, step in enumerate(configured, 1):
+            await checkpoint(phase=phase, step=number, action=step.action)
             entry = {"phase": phase, "phase_step": number, "action": step.action,
                      "target": step.target, "status": "failed", "duration_ms": 0}
             try:
@@ -87,12 +90,34 @@ async def execute_plan(page, plan: TestPlan, *, expected_origin=None):
             info["executed_steps"] += 1
             if entry["status"] != "passed":
                 info["status"] = "failed"
+                if os.getenv("ENABLE_RUN_SCREENSHOT_CAPTURE", "false").lower() == "true":
+                    failure_evidence.append({"phase": phase, "phase_step": number,
+                        **await _failure_capture(page, expected_origin,
+                            "at_cleanup_failure" if phase == "cleanup" else "at_failed_step_before_cleanup")})
                 break
         if phase == "setup":
             setup_failed = info["status"] == "failed"
-    return {"status": "failed" if any(info["status"] == "failed" for info in phases.values()) else "passed",
+    cleanup_error = next((step.get("error") for step in steps if step["phase"] == "cleanup" and step["status"] == "failed"), None)
+    report = {"status": "failed" if any(info["status"] == "failed" for info in phases.values()) else "passed",
+            "test_status": phases["test"]["status"], "cleanup_status": phases["cleanup"]["status"],
+            "cleanup_error": cleanup_error,
             "steps": steps, "phases": phases, "rootCause": root_cause,
             "duration_ms": int((time.perf_counter() - started) * 1000)}
+    if failure_evidence:
+        report["failure_evidence"] = failure_evidence
+        report.update({key: value for key, value in failure_evidence[0].items()
+                       if key in {"screenshotCapture", "screenshot_path"}})
+    return report
+
+
+async def _failure_capture(page, expected_origin, timing):
+    try:
+        if expected_origin is not None and _origin(page.url) != expected_origin:
+            return {"screenshotCapture": {"status": "skipped", "reason": "Page is outside the configured origin"}}
+        path = await capture_screenshot(page, os.getenv("RUN_SCREENSHOT_ROOT", ""))
+        return {"screenshot_path": path, "screenshotCapture": {"status": "captured", "timing": timing}}
+    except Exception:
+        return {"screenshotCapture": {"status": "unavailable", "reason": "Failure evidence could not be captured; the test outcome is unchanged"}}
 
 
 async def prepare_saved_plan(test_id, revision):
@@ -108,12 +133,8 @@ async def prepare_saved_plan(test_id, revision):
     snapshot = deepcopy(selected["snapshot"])
     if not snapshot.get("plan"):
         raise ValueError("This revision has no structured plan; save a reviewed plan first")
-    if snapshot.get("variant", "original") != "original" or snapshot.get("reruns", 1) != 1:
-        raise ValueError("Saved-plan execution currently requires original variant and one run")
     plan = TestPlan.model_validate(snapshot["plan"])
-    for step in [*plan.setup, *plan.steps, *plan.cleanup]:
-        if any(re.search(r"\{\{.*?\}\}", value) for value in (step.target, step.value) if isinstance(value, str)):
-            raise ValueError("Resolve test-data placeholders before executing this plan")
+    plan_settings(snapshot, plan)
     return PreparedPlan(test_id, revision, snapshot, plan)
 
 
@@ -126,35 +147,45 @@ async def execute_saved_plan(test_id, revision, url):
 
 async def execute_prepared_plan(prepared: PreparedPlan, url):
     """Execute a previously validated snapshot; internal callers must authorize it."""
-    origin = _origin(url)
-    test_id, revision, snapshot, plan = prepared.test_id, prepared.revision, prepared.snapshot, prepared.plan
+    options = execution_options(prepared, url)
+    if options.configuration.use_saved_session:
+        await load_session(options.target_url)
     started_at = datetime.now(timezone.utc).isoformat()
     started = time.perf_counter()
-    session = await launch_browser(headless=True)
-    try:
-        if await navigate_to(session.page, url) and _origin(session.page.url) == origin:
-            result = await execute_plan(session.page, plan, expected_origin=origin)
-        else:
-            result = {"status": "failed", "steps": [], "phases": {}, "duration_ms": 0,
-                      "error_message": "Target navigation failed or left the configured origin"}
-        if result["status"] == "failed" and os.getenv("ENABLE_RUN_SCREENSHOT_CAPTURE", "false").lower() == "true":
-            try:
-                if _origin(session.page.url) != origin:
-                    result["screenshotCapture"] = {"status": "skipped", "reason": "Page is outside the configured origin"}
-                else:
-                    path = await capture_screenshot(session.page, os.getenv("RUN_SCREENSHOT_ROOT", ""))
-                    result["screenshot_path"] = path
-                    result["screenshotCapture"] = {"status": "captured", "timing": "after_execution_before_close"}
-            except Exception:
-                result["screenshotCapture"] = {"status": "unavailable", "reason": "Failure evidence could not be captured; the test outcome is unchanged"}
-    finally:
-        await close_browser(session)
-    result.update(test_id=test_id, test_revision=revision, definition_snapshot=snapshot,
-                  target_url=url, startedAt=started_at, finishedAt=datetime.now(timezone.utc).isoformat(),
+    runs = []
+    for number in range(1, options.count + 1):
+        await checkpoint(phase="repeat", repeat=number)
+        bound, bindings = bind_plan(prepared.plan, options.configuration.variables)
+        try:
+            if options.configuration.use_saved_session:
+                # Reload for every repeat so a revoked/expired session is not reused.
+                state = await load_session(options.target_url)
+                result = await _execute_iteration(bound, options, authenticated_state=state)
+            else:
+                result = await _execute_iteration(bound, options)
+        except Exception as exc:
+            raise PlanExecutionInterrupted(runs, options.count) from exc
+        result.update(runNumber=number, execution_bindings=bindings)
+        if "fixture_name" in bindings:
+            result["fixtures"] = [{"name": bindings["fixture_name"], "creation_status": "not_verified",
+                "source": "provided" if "fixture_name" in options.configuration.variables else "generated",
+                "cleanup_status": result.get("phases", {}).get("cleanup", {}).get("status", "not_configured")}]
+        runs.append(result)
+    selected = next((run for run in runs if run["status"] == "failed"), runs[0])
+    result = deepcopy(selected)
+    statuses = {run["status"] for run in runs}
+    status = "flaky" if statuses == {"passed", "failed"} else selected["status"]
+    if options.count > 1:
+        result["runs"] = runs
+    result.update(status=status, flaky=status == "flaky", run_count=options.count,
+                  test_id=prepared.test_id, test_revision=prepared.revision, definition_snapshot=deepcopy(prepared.snapshot),
+                  target_url=options.target_url, startedAt=started_at, finishedAt=datetime.now(timezone.utc).isoformat(),
                   duration_ms=int((time.perf_counter() - started) * 1000))
-    healed = sum(bool(step.get("was_healed")) for step in result["steps"])
-    payload = {"status": result["status"], "durationMs": result["duration_ms"], "runCount": 1,
-               "instruction": snapshot["instruction"], "variant": snapshot.get("variant", "original"),
+    healed = sum(bool(step.get("was_healed")) for run in runs for step in run["steps"])
+    if execution_job.get() is not None:
+        result["background_job"] = dict(execution_job.get())
+    payload = {"status": status, "flaky": status == "flaky", "durationMs": result["duration_ms"], "runCount": options.count,
+               "instruction": prepared.snapshot["instruction"], "variant": prepared.snapshot.get("variant", "original"),
                "healedCount": healed, "wasHealed": healed > 0, "result": result}
     if result.get("screenshot_path"):
         payload["screenshotPath"] = result["screenshot_path"]
@@ -163,3 +194,26 @@ async def execute_prepared_plan(prepared: PreparedPlan, url):
     except Exception as exc:
         raise PlanPersistenceError("Browser execution finished but its result could not be saved. Do not automatically rerun it.") from exc
     return {**result, "saved_run_id": str(saved["id"])}
+
+
+async def _execute_iteration(plan, options, *, authenticated_state=None):
+    origin, url = options.expected_origin, options.target_url
+    started_at = datetime.now(timezone.utc).isoformat()
+    started = time.perf_counter()
+    private_options = {"storage_state": authenticated_state, "allowed_origin": canonical_origin(url)} if authenticated_state is not None else {}
+    session = await launch_browser(headless=options.headless, slow_mo=options.slow_mo, **private_options)
+    try:
+        if await navigate_to(session.page, url, **({"private": True} if authenticated_state is not None else {})) and _origin(session.page.url) == origin:
+            result = await execute_plan(session.page, plan, expected_origin=origin)
+        else:
+            result = {"status": "failed", "steps": [], "phases": {}, "duration_ms": 0,
+                      "error_message": "Target navigation failed or left the configured origin"}
+        if (result["status"] == "failed" and "screenshotCapture" not in result
+                and os.getenv("ENABLE_RUN_SCREENSHOT_CAPTURE", "false").lower() == "true"):
+            result.update(await _failure_capture(session.page, origin, "after_execution_before_close"))
+    finally:
+        await close_browser(session)
+    result = deepcopy(result)
+    result.update(target_url=url, startedAt=started_at, finishedAt=datetime.now(timezone.utc).isoformat(),
+                  duration_ms=int((time.perf_counter() - started) * 1000))
+    return result

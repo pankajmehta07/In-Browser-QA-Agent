@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from api.main import app
 from core.saved_plan import PlanPersistenceError, SavedPlanNotFound
+from plan_fixtures import prepared_plan
 
 
 IDS = [f"00000000-0000-0000-0000-{number:012d}" for number in range(1, 4)]
@@ -21,7 +22,8 @@ class CompatibilitySuiteTests(TestCase):
         stack.enter_context(patch.dict(os.environ, {"ENABLE_SAVED_PLAN_RUNS": "true", "TARGET_APP_URL": "http://staging.example/"}))
         self.client = stack.enter_context(TestClient(app))
         # Keep suite orchestration real; isolate database and browser boundaries.
-        self.prepare = stack.enter_context(patch("core.saved_suite.prepare_saved_plan", new_callable=AsyncMock, side_effect=IDS))
+        self.definitions = [prepared_plan(value, revision=2) for value in IDS]
+        self.prepare = stack.enter_context(patch("core.saved_suite.prepare_saved_plan", new_callable=AsyncMock, side_effect=self.definitions))
         self.execute = stack.enter_context(patch("core.saved_suite.execute_prepared_plan", new_callable=AsyncMock))
         self.path = "/compat/tests/run-selected-plans"
         self.body = {"tests": [{"test_id": value, "revision": 2} for value in IDS], "confirm_execution": True}
@@ -37,14 +39,24 @@ class CompatibilitySuiteTests(TestCase):
         self.assertEqual(response.status_code, 200)
         report = response.json()
         self.assertEqual(report["status"], "failed")
-        self.assertEqual(report["counts"], {"selected": 3, "completed": 3, "passed": 2, "failed": 1, "errors": 0, "notRun": 0})
+        self.assertEqual(report["counts"], {"selected": 3, "completed": 3, "passed": 2, "failed": 1, "flaky": 0, "errors": 0, "notRun": 0})
         self.assertEqual([item["testId"] for item in report["tests"]], IDS)
         self.assertEqual(report["tests"][1]["result"]["savedRunId"], RUNS[1])
         self.assertEqual(report["tests"][1]["result"]["errorMessage"], "Dashboard missing")
         self.assertFalse(report["safeToRetry"])
         self.assertIsNone(report["stopReason"])
         self.assertEqual([call.args for call in self.prepare.await_args_list], [(value, 2) for value in IDS])
-        self.assertEqual([call.args for call in self.execute.await_args_list], [(value, "http://staging.example/") for value in IDS])
+        self.assertEqual([call.args for call in self.execute.await_args_list], [(value, "http://staging.example/") for value in self.definitions])
+
+    def test_flaky_repeat_result_has_its_own_suite_count(self):
+        first = {**self.result(0), "status": "flaky", "flaky": True,
+                 "runs": [{"status": "passed", "steps": []}, {"status": "failed", "steps": []}]}
+        self.execute.side_effect = [first, self.result(1), self.result(2)]
+        response = self.client.post(self.path, json=self.body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "flaky")
+        self.assertEqual(response.json()["counts"]["flaky"], 1)
+        self.assertEqual(response.json()["counts"]["passed"], 2)
 
     def test_persistence_failure_returns_partial_report_and_never_runs_remaining_case(self):
         self.execute.side_effect = [self.result(0), PlanPersistenceError("private database detail")]
@@ -55,7 +67,7 @@ class CompatibilitySuiteTests(TestCase):
         self.assertEqual(report["stopReason"], "persistence_failed")
         self.assertEqual([item["state"] for item in report["tests"]], ["completed", "completed_unsaved", "not_run"])
         self.assertEqual([item["status"] for item in report["tests"]], ["passed", "unknown", "unknown"])
-        self.assertEqual(report["counts"], {"selected": 3, "completed": 1, "passed": 1, "failed": 0, "errors": 1, "notRun": 1})
+        self.assertEqual(report["counts"], {"selected": 3, "completed": 1, "passed": 1, "failed": 0, "flaky": 0, "errors": 1, "notRun": 1})
         self.assertEqual(report["tests"][0]["savedRunId"], RUNS[0])
         self.assertIn("errorMessage", report)
         self.assertNotIn("private database detail", response.text)

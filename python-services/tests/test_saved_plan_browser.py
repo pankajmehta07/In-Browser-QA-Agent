@@ -62,6 +62,69 @@ class PlanBrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["steps"]), 5)
         self.assertEqual(await self.session.page.locator("#record").text_content(), "Cleared")
 
+    async def test_repeats_bind_unique_fixtures_and_use_fresh_storage_per_iteration(self):
+        from core.saved_plan import execute_prepared_plan
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "setup": [{"action": "check_visible", "target": "Empty"},
+                      {"action": "type", "target": "Name", "value": "{{fixture_name}}"}],
+            "steps": [{"action": "click", "target": "Save"},
+                      {"action": "check_visible", "target": "{{fixture_name}}"}],
+            "cleanup": [{"action": "click", "target": "Reset"}, {"action": "check_visible", "target": "Cleared"}]})
+        prepared = PreparedPlan("00000000-0000-0000-0000-000000000001", 1,
+            {"instruction": "Repeated disposable workflow", "reruns": 2, "plan": plan.model_dump()}, plan)
+        with patch("core.saved_plan.save_run", new_callable=AsyncMock,
+                   return_value={"id": "00000000-0000-0000-0000-000000000002"}) as save:
+            result = await execute_prepared_plan(prepared, self.url)
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["run_count"], 2)
+        self.assertNotEqual(result["runs"][0]["execution_bindings"]["fixture_name"],
+                            result["runs"][1]["execution_bindings"]["fixture_name"])
+        self.assertTrue(all(run["phases"]["cleanup"]["status"] == "passed" for run in result["runs"]))
+        save.assert_awaited_once()
+
+    async def test_literal_custom_name_runs_without_a_fixture_placeholder(self):
+        from core.saved_plan import execute_prepared_plan
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "steps": [{"action": "type", "target": "Name", "value": "{{project_name}}"},
+                      {"action": "click", "target": "Save"}, {"action": "check_visible", "target": "Rudra"}]})
+        prepared = PreparedPlan("00000000-0000-0000-0000-000000000001", 1,
+            {"instruction": "Custom name", "configuration": {"variables": {"project_name": "Rudra"}},
+             "plan": plan.model_dump()}, plan)
+        with patch("core.saved_plan.save_run", new_callable=AsyncMock,
+                   return_value={"id": "00000000-0000-0000-0000-000000000002"}):
+            result = await execute_prepared_plan(prepared, self.url)
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["execution_bindings"], {"project_name": "Rudra"})
+        self.assertEqual(result["cleanup_status"], "not_configured")
+        self.assertNotIn("fixtures", result)
+
+    async def test_primary_screenshot_observes_failure_state_before_cleanup(self):
+        import tempfile
+        from pathlib import Path
+        from api.dashboard_dto import _result
+        snapshots = []
+        original_screenshot = self.session.page.screenshot
+
+        async def screenshot(**kwargs):
+            snapshots.append(await self.session.page.locator("#record").text_content())
+            return await original_screenshot(**kwargs)
+
+        plan = TestPlan.model_validate({"schema_version": 2,
+            "steps": [{"action": "type", "target": "Name", "value": "Record before failure"},
+                      {"action": "click", "target": "Save"},
+                      {"action": "check_value", "target": "Name", "value": "Different value"}],
+            "cleanup": [{"action": "click", "target": "Reset"}]})
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"ENABLE_RUN_SCREENSHOT_CAPTURE": "true", "RUN_SCREENSHOT_ROOT": directory}), \
+             patch.object(self.session.page, "screenshot", side_effect=screenshot):
+            result = await execute_plan(self.session.page, plan, expected_origin=_origin(self.url))
+            self.assertEqual(snapshots, ["Record before failure"])
+            self.assertTrue(Path(result["screenshot_path"]).is_file())
+            self.assertNotIn(directory, str(_result(result)))
+        self.assertEqual(result["test_status"], "failed")
+        self.assertEqual(result["cleanup_status"], "passed")
+        self.assertEqual(await self.session.page.locator("#record").text_content(), "Cleared")
+
     async def test_failed_setup_does_not_submit_and_cleanup_still_runs(self):
         plan = TestPlan.model_validate({"schema_version": 1,
             "setup": [{"action": "type", "target": "Missing field", "value": "No write"}],
@@ -97,22 +160,22 @@ class PlanBrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(save.await_count, 2)
 
     async def test_instruction_preview_observes_real_controls_without_executing_draft(self):
-        import json
         from api.instruction_preview import preview_instruction
-        from parser.natural_language import InstructionResponse
+        from core.ai_service import AiResult
+        from types import SimpleNamespace
         steps = [{"action": "type", "target": "Name", "value": "Must not be entered"},
                  {"action": "click", "target": "Save"}]
         with patch.dict(os.environ, {"TARGET_APP_URL": self.url}), \
              patch("core.browser.launch_browser", new_callable=AsyncMock, return_value=self.session), \
              patch("core.browser.close_browser", new_callable=AsyncMock) as close, \
-             patch("parser.natural_language.respond_to_instruction", new_callable=AsyncMock,
-                   return_value=InstructionResponse(kind="test", steps_json=json.dumps(steps))) as ai:
+             patch("parser.workflow.get_ai_service", return_value=SimpleNamespace(generate=AsyncMock(
+                   return_value=AiResult(value={"plan": {"schema_version": 2, "steps": steps}, "questions": []}, metadata={})))) as service:
             result = await preview_instruction("Enter a name and save")
         self.assertEqual(result["status"], "draft")
         self.assertEqual(await self.session.page.get_by_label("Name").input_value(), "")
         self.assertEqual(await self.session.page.locator("#record").text_content(), "Empty")
         self.assertIsNone(await self.session.page.evaluate("localStorage.getItem('suite-marker')"))
-        self.assertIn("Save", [node.name for node in ai.await_args.kwargs["snapshot"].nodes])
+        self.assertIn("Save", [node["name"] for node in service.return_value.generate.await_args.args[1]["page"]["controls"]])
         close.assert_awaited_once_with(self.session)
 
     async def test_failed_saved_plan_captures_readable_viewport_evidence(self):

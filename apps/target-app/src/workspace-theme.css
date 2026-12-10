@@ -1,156 +1,161 @@
-/* Visual-only port from the local Acme workspace; existing demo behavior is unchanged. */
+/* Acme workspace visual system. DOM variants and application behavior stay unchanged. */
 :root {
-  --ink: #192e29;
-  --muted: #5e7067;
-  --line: #d7e6dc;
-  --surface: #fff;
   --green: #147d52;
   --green-dark: #0e6742;
   --green-soft: #e4f5eb;
+}
+
+html[data-theme="light"] body,
+html[data-theme="light"] .product-shell,
+html[data-theme="light"] .app-main { background: #f4f8f5; }
+html[data-theme="light"] .login-story { background: #15392a; }
+html[data-theme="light"] .brand-mark { background: #87e4b5; color: #103c29; }
+html[data-theme="light"] .sidebar nav button.active,
+html[data-theme="light"] .sidebar nav button:hover { background: #e3f5ea; color: #0e6742; }
+html[data-theme="light"] .company-avatar { background: #176c48; }
+html[data-theme="light"] .theme-toggle { border-color: #c9ded2; background: #eff8f2; color: #176d49; }
+html[data-theme="light"] .variant-trigger:hover,
+html[data-theme="light"] .variant-trigger[aria-expanded="true"] { border-color: #147d52; }
+html[data-theme="light"] .metric-green { --metric-accent: #147d52; }
+html[data-theme="light"] .metric-icon.green { background: #e3f5ea; color: #147d52; }
+html[data-theme="light"] .progress-track span { background: #147d52; }
+html[data-theme="light"] .surface,
+html[data-theme="light"] .project-card,
+html[data-theme="light"] .metric { border-color: #d7e6dc; }
+html[data-theme="light"] input:focus,
+html[data-theme="light"] select:focus,
+html[data-theme="light"] textarea:focus { border-color: #147d52; box-shadow: 0 0 0 3px #d6f0e0; }
+
+html[data-theme="dark"] {
+  --ink: #f3f5f4;
+  --muted: #aab3b3;
+  --line: #30373a;
+  --surface: #191d20;
+  --green: #5fd5a5;
+  --green-dark: #84e3b9;
+  --green-soft: #1d3b2d;
   --lime: #a7ebc2;
 }
 
-body, .product-shell, .app-main { background: #f4f8f5; }
-body { font-size: 15px; line-height: 1.5; }
-h1, h2, h3 { text-wrap: balance; }
-h1 { font-size: 32px; }
-p { text-wrap: pretty; }
-input, select, textarea { border-color: #c9dcd0; }
-input:focus, select:focus, textarea:focus {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px #d6f0e0;
-}
-input:focus-visible, select:focus-visible, textarea:focus-visible,
-button:focus-visible, a:focus-visible {
-  outline: 2px solid var(--green);
-  outline-offset: 3px;
-}
-.icon-button { width: 44px; height: 44px; }
-.icon-button:hover { border-color: var(--line); background: #eaf5ee; }
-
-.login-page { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
-.login-story { background: #15392a; }
-.brand-mark { background: #87e4b5; color: #103c29; }
-.story-content h1 { font-size: 48px; }
-.story-content > p:not(.story-kicker) { color: #d6eee0; }
-.story-proof, .story-footnote { color: #c0e5ce; }
-.avatar-stack span { border-color: #15392a; background: #d6eee0; color: #15392a; }
-.login-card { padding: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.login-card h2 { font-size: 28px; }
-.login-card label { font-size: 14px; }
-.login-hint code { color: var(--muted); }
-.variant-button { color: var(--muted); }
+html[data-theme="dark"] body,
+html[data-theme="dark"] .product-shell,
+html[data-theme="dark"] .app-main,
+html[data-theme="dark"] .login-page,
+html[data-theme="dark"] .login-workspace { background: #111315; color: var(--ink); }
+html[data-theme="dark"] .sidebar { border-color: #272d2f; background: #0e1012; }
+html[data-theme="dark"] .app-header { border-color: #2a3032; background: #111315; }
+html[data-theme="dark"] .login-story { background: #111b17; }
+html[data-theme="dark"] .login-card,
+html[data-theme="dark"] .metric,
+html[data-theme="dark"] .surface,
+html[data-theme="dark"] .project-card,
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] .toast { border-color: var(--line); background: var(--surface); color: var(--ink); }
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea { border-color: #41494b; background-color: #111517; color: var(--ink); }
+html[data-theme="dark"] .global-search input { background: transparent; }
+html[data-theme="dark"] .variant-trigger,
+html[data-theme="dark"] .variant-options,
+html[data-theme="dark"] .global-search-results,
+html[data-theme="dark"] .notification-popover { border-color: #41494b; background: #1c2223; color: var(--ink); }
+html[data-theme="dark"] .variant-option { color: var(--ink); }
+html[data-theme="dark"] .variant-option:hover,
+html[data-theme="dark"] .variant-option[aria-selected="true"] { background: #244633; color: #b6f4d0; }
+html[data-theme="dark"] .theme-toggle,
+html[data-theme="dark"] .secondary-button { border-color: #41494b !important; background: #222829 !important; color: var(--ink) !important; }
+html[data-theme="dark"] .theme-toggle:hover,
+html[data-theme="dark"] .secondary-button:hover { background: #303838 !important; }
+html[data-theme="dark"] .sidebar nav button.active,
+html[data-theme="dark"] .sidebar nav button:hover,
+html[data-theme="dark"] .sidebar-footer > button:hover { background: #173728; color: #a9ebc8; }
+html[data-theme="dark"] .metric-icon.blue,
+html[data-theme="dark"] .project-icon { background: #213a48; color: #a7d7ee; }
+html[data-theme="dark"] .metric-icon.green,
+html[data-theme="dark"] .plan-icon { background: #203d2e; color: #a2e8be; }
+html[data-theme="dark"] .metric-icon.violet { background: #352e49; color: #d0bbf6; }
+html[data-theme="dark"] .metric-icon.amber { background: #45351f; color: #f6cd83; }
+html[data-theme="dark"] .table-head { background: #202627; color: #aebbbb; }
+html[data-theme="dark"] .progress-track,
+html[data-theme="dark"] .usage-bar { background: #394241; }
+html[data-theme="dark"] .surface-heading,
+html[data-theme="dark"] .project-row,
+html[data-theme="dark"] .activity-feed li,
+html[data-theme="dark"] .table-row,
+html[data-theme="dark"] .setting-row,
+html[data-theme="dark"] .task-row { border-color: var(--line); }
+html[data-theme="dark"] .status-tag { background: #234231; color: #a5e9c0; }
+html[data-theme="dark"] .status-tag.not-started { background: #462a30; color: #ffc1c7; }
+html[data-theme="dark"] .status-tag.complete { background: #293a3c; color: #d1e1e1; }
+html[data-theme="dark"] .priority-tag.high,
+html[data-theme="dark"] .priority-tag.critical { background: #462a30; color: #ffc1c7; }
+html[data-theme="dark"] .priority-tag.medium { background: #45351f; color: #f6cd83; }
+html[data-theme="dark"] .login-story p { color: #b9d3c3; }
+html[data-theme="dark"] .brand-mark { background: #64d9aa; color: #0a281b; }
+html[data-theme="dark"] button:not(.icon-button):not(.text-button):not(.profile-button):not(.variant-button):not(.variant-trigger):not(.variant-option):not(.show-password):not(.nav-backdrop):not(.nav-button):not(.secondary-button) { color: #09291b; }
 
 .product-shell { grid-template-columns: 252px minmax(0, 1fr); }
 .sidebar { padding: 30px 16px 20px; }
-.sidebar .brand { margin: 0 8px 40px; }
+.sidebar .brand { margin: 0 8px 40px; font-size: 18px; }
+.nav-label { margin: 15px 11px 10px; font-size: 11px; letter-spacing: 0; }
 .sidebar nav { gap: 5px; }
-.nav-label { margin: 15px 11px 10px; color: var(--muted); font-size: 11px; }
-/* Override the legacy generic button rule without changing navigation markup. */
-.sidebar nav button, .sidebar-footer > button {
-  min-height: 46px;
-  justify-content: flex-start !important;
-  border: 0 !important;
-  border-radius: 7px;
-  padding: 10px 13px;
-  background: transparent !important;
-  color: #53645a !important;
-  text-align: left;
-}
-.sidebar nav button.active, .sidebar nav button:hover,
-.sidebar-footer > button:hover { background: #e3f5ea !important; color: #0e6742 !important; }
-.company-avatar { background: #176c48; }
-.profile-button > span, .activity-avatar, .user-avatar,
-.profile-avatar-large { background: #e3f5ea; }
-.app-header { padding-inline: 32px; background: var(--surface); }
-.header-left, .header-actions { min-width: 0; }
-.global-search { width: min(390px, 30vw); }
-.page-content { max-width: 1510px; padding: 32px; }
-.page-heading > div { min-width: 0; }
-.page-heading p { max-width: 68ch; }
+.sidebar nav button, .sidebar-footer > button { min-height: 46px; border-radius: 7px; padding: 10px 13px; font-size: 13px; transition: background-color .16s ease, color .16s ease; }
+html[data-theme="dark"] .sidebar nav button,
+html[data-theme="dark"] .sidebar-footer > button { color: #b6c0c0; }
+html[data-theme="dark"] .nav-label { color: #96a3a1; }
+html[data-theme="dark"] .workspace-switcher { border-color: #303739; }
+html[data-theme="dark"] .company-avatar { background: #27563f; color: #eaffef; }
+html[data-theme="dark"] .workspace-switcher small { color: #a8b2af; }
 
+.app-header { height: 72px; padding-inline: 32px; }
+.page-content { max-width: 1510px; padding: 32px; }
+.page-actions { margin-bottom: 24px; }
+.global-search { width: min(390px, 32vw); }
+.variant-trigger { min-height: 42px; }
 .metric-grid { gap: 14px; margin-bottom: 22px; }
-.metric { min-height: 160px; padding: 20px; box-shadow: none; }
-.metric > div { min-width: 0; }
-.metric-icon { width: 42px; height: 42px; }
+.metric { min-height: 176px; padding: 20px; border-radius: 8px; box-shadow: none; }
+.metric-top { align-items: flex-start; }
+.metric-icon { width: 42px; height: 42px; border-radius: 7px; }
 .metric p { font-size: 13px; }
-.metric strong { margin: 8px 0 12px; font-size: 34px; font-variant-numeric: tabular-nums; }
+.metric strong { margin: 8px 0 12px; font-size: 38px; font-variant-numeric: tabular-nums; }
 .metric small { font-size: 12px; }
-.metric-icon.green { background: #e3f5ea; color: #147d52; }
-.dashboard-grid { grid-template-columns: minmax(0, 1.5fr) minmax(280px, .8fr); }
+.dashboard-grid { gap: 18px; grid-template-columns: minmax(0, 1.5fr) minmax(300px, .8fr); }
 .surface, .project-card { border-radius: 8px; box-shadow: none; }
 .surface-heading { padding: 20px 22px; }
 .surface-heading h2 { font-size: 18px; }
-.project-row { padding-block: 18px; }
-.project-copy > div { flex-wrap: wrap; }
-.project-copy strong, .project-card h2, .member-cell strong { overflow-wrap: anywhere; }
-.project-icon { background: #edf5f1; }
-.project-card { min-width: 0; }
-.project-card:hover { border-color: #9cbdab; }
-.progress-label strong, .project-row > b { font-variant-numeric: tabular-nums; }
-.table-head { background: #f4f8f5; color: var(--muted); }
-.setting-row { position: relative; }
-.setting-row input {
-  inset-inline-start: 0;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.setting-row input:focus-visible + i { outline: 2px solid var(--green); outline-offset: 3px; }
-.playground-check, .counter-panel { border-color: var(--line); }
-.modal-backdrop { overflow-y: auto; background: rgb(18 43 31 / 46%); }
-.modal { max-height: calc(100dvh - 40px); overflow-y: auto; }
-.modal-heading h2 { overflow-wrap: anywhere; }
-.modal-actions { flex-wrap: wrap; }
-.toast { max-width: calc(100vw - 32px); border-color: #c9ded2; color: #176c48; }
-.toast > span { flex-shrink: 0; }
-
-@media (max-width: 1200px) {
-  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.surface-heading p { font-size: 12px; }
+.project-row { padding: 18px 0; }
+.project-card:hover, .metric:hover { border-color: #4b5752; }
+.login-story { padding: 42px 52px; }
+.login-card { border-radius: 8px; box-shadow: none; }
+.login-card h2 { font-size: 28px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+select, html[data-theme="dark"] select { appearance: auto; background-image: none; padding-right: 12px; }
+@media (max-width: 1020px) {
   .dashboard-grid { grid-template-columns: 1fr; }
-  .login-story { padding: 38px; }
-  .story-content h1 { font-size: 40px; }
 }
 @media (max-width: 780px) {
-  .login-page { grid-template-columns: minmax(0, 1fr); }
-  .login-workspace { padding: 100px 20px 32px; }
-  .login-toolbar { right: 24px; }
-  .login-card { padding: 24px; }
   .product-shell { display: block; }
-  .sidebar { width: 252px; height: 100dvh; overflow-y: auto; }
-  .sidebar .brand { margin-bottom: 32px; }
-  .app-header { height: 68px; padding-inline: 18px; gap: 8px; }
-  .header-actions { gap: 5px; }
+  .sidebar { width: 252px; }
   .page-content { padding: 24px 18px; }
-  .page-heading { gap: 16px; }
-  .page-heading h1 { font-size: 28px; }
-  .project-grid, .billing-grid { grid-template-columns: minmax(0, 1fr); }
-  .surface-heading { padding: 18px; }
-  .project-list { padding-inline: 16px; }
-  .data-table { overflow-x: auto; }
-  .table-row { min-width: 640px; }
-  .modal-backdrop { padding: 16px; }
-  .modal { max-height: calc(100dvh - 32px); }
+  .app-header { height: auto; min-height: 68px; flex-wrap: wrap; gap: 8px; padding: 10px 18px; }
+  .header-left { width: 100%; min-width: 0; }
+  .header-actions { width: 100%; min-width: 0; justify-content: flex-end; gap: 5px; }
+  .global-search { width: auto; min-width: 0; flex: 1; }
+  .global-search input { min-width: 0; }
 }
-@media (max-width: 480px) {
-  .page-content { padding: 20px 14px; }
-  .metric-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .metric { min-height: 132px; padding: 18px; }
+@media (max-width: 600px) {
+  .page-content { padding: 18px 14px; }
+  .metric-grid { gap: 8px; }
+  .metric { min-height: 150px; padding: 14px; }
+  .metric-icon { width: 34px; height: 34px; }
   .metric strong { font-size: 30px; }
-  .profile-button { padding: 0; }
-  .variant-control select { width: 130px; min-width: 130px; max-width: none; }
-  .login-card { padding: 20px; }
-  .toast { right: 16px; bottom: 16px; }
-  .project-copy > div { align-items: flex-start; gap: 5px; }
-  .activity-feed li { padding-inline: 16px; }
+  .login-story { padding: 26px 20px; }
 }
-@media (max-width: 360px) {
-  .app-header { padding-inline: 10px; }
-  .header-actions { gap: 0; }
+@media (max-width: 380px) {
+  .app-header { padding-inline: 14px; }
+  .profile-button { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sidebar, .setting-row i, .setting-row i::after { transition: none; }
+  .sidebar nav button, .sidebar-footer > button { transition: none; }
 }

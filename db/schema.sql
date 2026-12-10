@@ -185,3 +185,74 @@ BEFORE INSERT OR UPDATE ON tests FOR EACH ROW EXECUTE FUNCTION prepare_test_revi
 
 CREATE OR REPLACE TRIGGER record_test_revision
 AFTER INSERT OR UPDATE ON tests FOR EACH ROW EXECUTE FUNCTION record_test_revision();
+
+-- Provider-independent application accounting. Never stores prompts or API keys.
+CREATE TABLE IF NOT EXISTS ai_daily_usage (
+    scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 80),
+    usage_day DATE NOT NULL,
+    budget_tokens BIGINT NOT NULL CHECK (budget_tokens >= 0),
+    PRIMARY KEY (scope, usage_day)
+);
+
+CREATE TABLE IF NOT EXISTS ai_requests (
+    id UUID PRIMARY KEY,
+    scope TEXT NOT NULL,
+    usage_day DATE NOT NULL,
+    task TEXT NOT NULL CHECK (length(task) BETWEEN 1 AND 32),
+    model TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 120),
+    status TEXT NOT NULL CHECK (status IN ('reserved', 'succeeded', 'failed', 'cancelled')),
+    reserved_tokens BIGINT NOT NULL CHECK (reserved_tokens > 0),
+    charged_tokens BIGINT NOT NULL CHECK (charged_tokens >= 0),
+    input_tokens BIGINT NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+    output_tokens BIGINT NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+    tokens_estimated BOOLEAN NOT NULL DEFAULT TRUE,
+    error_code TEXT CHECK (length(error_code) <= 64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ,
+    FOREIGN KEY (scope, usage_day) REFERENCES ai_daily_usage(scope, usage_day)
+);
+CREATE INDEX IF NOT EXISTS ai_requests_usage ON ai_requests(scope, usage_day, task, model);
+
+CREATE TABLE IF NOT EXISTS ai_response_cache (
+    scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 80),
+    cache_key TEXT NOT NULL CHECK (cache_key ~ '^[0-9a-f]{64}$'),
+    value JSONB NOT NULL CHECK (jsonb_typeof(value) = 'object'),
+    metadata JSONB NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (scope, cache_key)
+);
+CREATE INDEX IF NOT EXISTS ai_cache_expiry ON ai_response_cache(scope, expires_at);
+
+CREATE TABLE IF NOT EXISTS target_auth_state (
+    id UUID PRIMARY KEY,
+    scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 80),
+    origin TEXT NOT NULL CHECK (length(origin) BETWEEN 1 AND 2048),
+    kind TEXT NOT NULL CHECK (kind IN ('session', 'credential')),
+    ciphertext TEXT NOT NULL CHECK (length(ciphertext) BETWEEN 1 AND 400000),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    UNIQUE (scope, origin, kind),
+    CHECK (expires_at > created_at)
+);
+
+CREATE TABLE IF NOT EXISTS background_jobs (
+    id UUID PRIMARY KEY,
+    scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 80),
+    idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+    request_hash TEXT NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+    kind TEXT NOT NULL CHECK (kind IN ('run', 'suite', 'workflow_preview')),
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN
+        ('queued', 'running', 'cancelling', 'completed', 'failed', 'cancelled', 'interrupted')),
+    payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+    checkpoint JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(checkpoint) = 'object'),
+    result JSONB,
+    error_code TEXT,
+    cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    owner_token UUID,
+    lease_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    UNIQUE (scope, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS background_jobs_queue ON background_jobs(scope, status, created_at);

@@ -1,117 +1,146 @@
-# LLM instruction preview for review
+# Rules-first workflow preview for review
 
-`POST /compat/instructions/preview` observes the server-configured page and asks
-the existing Groq planner for a structured draft. It never executes the proposed
-steps or saves a test. This is a current-page planning adapter, not the full
-conversational Page Agent from the personal prototype.
+Branch: `feature/workflow-planning`, stacked on `feature/shared-ai-service`.
 
-## Opt-in request
+`POST /compat/instructions/preview` inspects the operator-configured page and
+returns a version-two draft or focused clarification issues. It NEVER fills,
+clicks, submits, executes a generated plan, or saves a test.
+
+## Request and configuration
 
 ```json
 {
-  "instruction": "Enter user@example.com in Email and click Login",
+  "instruction": "Open the Projects tab and create a project named Rudra",
   "confirmPageRead": true,
   "allowAI": true
 }
 ```
 
-Operators must set `ENABLE_INSTRUCTION_PREVIEW=true` and configure `GROQ_API_KEY`.
-The existing `GROQ_MODEL` setting is reused (default `openai/gpt-oss-120b`). The
-flag remains disabled by default and is not enabled in Compose by this PR.
+- Set `ENABLE_INSTRUCTION_PREVIEW=true`; it defaults to false.
+- `TARGET_APP_URL` is operator controlled. Client URL overrides are rejected.
+- Both consent fields must be actual boolean true, even for rules-only requests.
+- Instructions are nonblank, at most 10,000 characters.
+- Rules-only requests need no provider key or AI database migration.
+- LLM fallback requires the PR 5 provider settings and migrated AI tables.
+  Missing provider configuration is rejected before browser launch.
+- The flag and consent are NOT authentication. Keep the API private or behind
+  upstream access control and use only explicitly authorized staging pages.
 
-Instructions are limited to 10,000 characters. Both consent fields must be actual
-boolean true values. Extra fields, including client URL overrides, are rejected.
-Only `TARGET_APP_URL` selects the page. Restrict it to an authorized staging
-origin and keep the API behind appropriate access controls; the flag and consent
-fields are not authentication or tenant authorization.
+## Rules first, without partial interpretation
 
-## Flow
+The deterministic grammar accepts one fully quoted command per nonblank line:
 
-1. Validate consent, feature flag, provider configuration and server target.
-2. Open a fresh headless browser and navigate to the configured page.
-3. Reject observation outside its configured origin.
-4. Extract visible controls and headings, then prepare compact provider context.
-5. Call the existing Groq planner with a 45-second response timeout.
-6. Validate the entire generated list against the supported TestPlan schema.
-7. Check each proposed target against observed control names, roles and states.
-8. Return a review-only draft or specific needs-input issues, then close the browser.
+```text
+Type "Rudra" into "Project Name".
+Click "Create Project".
+```
 
-Only the existing five actions are supported: `goto`, `type`, `click`,
-`check_visible`, and `check_contains`. `goto` asserts an already-visible heading;
-it does not navigate. Malformed or unsupported steps reject the whole provider
-plan with 502 rather than silently dropping individual steps.
+Supported command forms are:
+`Type "value" into "target"`, `Select "option" from "target"`,
+`Set "range" to "number"`, and `Click`, `Clear`, `Check`, `Uncheck`,
+`Hover`, `Go to`, `Check visible`, `Check enabled`, `Check disabled`
+followed by a quoted target. A final period is optional. Command keywords are
+case-insensitive; names and values retain their exact spelling.
+`Go to "Projects"` retains the existing `goto` heading assertion: it DOES NOT
+navigate. Use a click on an observed navigation button/link to propose navigation.
 
-The response includes `status`, `reviewRequired: true`, `plan`, `issues`, parser
-source/model/duration, and `coverage: current_page_only` for generated plans.
-Issues identify the step, action, target and reason. If the provider returns an
-answer instead of test steps, the response requests clarification with no plan.
+Every line must match and the complete plan must validate. A partially recognized
+request goes to the LLM in full; no tail is silently discarded.
+Valid explicit commands with missing/ambiguous controls instead require evidence
+or correction, not a guessed rewrite.
 
-Targets must match observed names. Clicks require one enabled button/link;
-typing and field assertions require one enabled input/textarea textbox. Headings
-and observed names can ground visibility assertions. Unobserved future controls,
-duplicate action targets, disabled controls and unsupported field types become
-`needs_input`, not silently approved or guessed interactions.
+## LLM fallback and provenance
 
-## What draft means
+Normal human requests use the shared PR 5 AI service, workflow model, accounting,
+cache, schema validation and safe provider diagnostics. The workflow system prompt
+is in `python-services/parser/workflow.py`, separate from the legacy native
+instruction helper. It requires the entire requested intent, exact observed
+controls/options, and clarification instead of invented credentials, Save buttons,
+business expectations, unseen prerequisites, or cleanup.
 
-Even `status: draft` is NOT a passing test, complete workflow or verified business
-expectation. No form has been filled or submitted. The tester must review actions,
-credentials, expected results and later page states before explicitly saving and
-running a plan through the existing endpoints. Target grounding does not prove
-the user intended every model-proposed action or neutralize all prompt injection.
+The strict response is `{"plan": <version-two TestPlan or null>, "questions": []}`.
+Unsupported/extra actions and malformed output reject the whole response; there
+is no salvage of partial steps. A null plan requires at least one focused question.
+Questions produce `needs_input`, even if a partial draft is present.
 
-This endpoint does not discover authenticated states, click tabs, inspect opened
-dialogs, load saved browser sessions, infer hidden controls, ask follow-up questions
-in a durable conversation, or generate comprehensive edge-case coverage. A login
-followed by project creation will need further observation, not invented controls.
-Unresolved placeholders still need resolution before saved-plan execution.
+Responses include `status`, `reviewRequired: true`, `plan`, `issues`,
+`parser`, and `coverage: current_page_only`. Parser metadata identifies
+`source: rules | llm`, duration, actual model/usage and cache hits. Rules have
+no model and zero token usage. This metadata is returned for the caller to retain;
+preview does not persist a generation or automatically populate test provenance.
 
-## Provider context and cost boundaries
+## Observation and validation
 
-The adapter sends the instruction, up to 100 visible named controls, up to 20
-headings and a title capped at 200 characters. Control/heading names longer than
-200 characters are excluded rather than shortened into inaccurate targets. URL
-query and fragment are removed from the provider snapshot. The full body text and
-input values are not read by this adapter for the provider call.
+1. Open a fresh headless browser on the configured target.
+2. Check its origin before and after observation.
+3. Extract at most 100 visible named controls, 20 headings and a 200-character title.
+4. Remove URL query/fragment; do not read field values or full body text.
+5. Include field types, disabled/read-only state, native select labels/values and
+   disabled options, plus observed min/max constraints.
+6. Cap the provider control context at 20,000 serialized bytes and 20 options per
+   control. Truncation is not evidence of absent controls/options.
+7. Parse using rules or request the shared LLM under a 45-second outer deadline.
+8. Validate schema and every setup/test/cleanup target against the observation.
+9. Return the draft/issues and close the browser.
 
-This is minimization, not comprehensive PII or credential redaction. Instructions,
-titles, headings, control names and URL paths may themselves contain sensitive
-data. Explicit provider consent is required; use disposable staging data. Existing
-browser logs and native extractors retain their existing behavior.
+Distinct DOM controls are not collapsed merely because names/selectors coincide.
+Disabled fieldsets and disabled optgroups are respected. Duplicate names require
+clarification, not selection of the first match.
 
-The existing system prompt treats page content as untrusted data. The adapter
-does not change native prompts, SDK configuration, pricing, caching or budgets.
-There is no new daily token budget or exact usage counter here; the native helper
-does not return token usage. The 45-second timeout is not a token/cost guarantee,
-and existing SDK-level retry behavior remains unchanged. Mocked CI never makes
-real provider calls. Provider failure/timeout returns a sanitized 502 without
-executing generated steps; other infrastructure failures use compatibility errors.
+Dropdown actions require one enabled observed option; issues list valid labels.
+Typing into a select or slider is rejected. Sliders require finite values within
+observed min/max (native defaults 0..100). Date typing requires valid ISO
+YYYY-MM-DD and observed min/max. These rules describe executable interactions,
+not invented business requirements or a comprehensive constraint model.
 
-## Safety and integration limits
+Credential-labeled values and password-field values in returned plans are
+replaced by an unresolved credential reference and require secure setup. Do not
+put real credentials into instructions. This is not a credential vault or
+universal secret detector: page names, option labels/values, URL paths and user
+prose can contain sensitive information. The shared service performs additional
+best-effort redaction; use disposable staging data.
 
-Opening a page executes its scripts and can make network requests or trigger
-on-load effects. This is not a network sandbox or a guarantee of zero website
-side effects. Origin checks occur around observation, not before every outgoing
-request. Do not expose it to arbitrary untrusted targets. Browser cleanup is
-attempted after observation and provider failures; no browser remains open for a
-user review pause.
+## Honest current-state limits
 
-There is no dashboard wiring, proxy cutover, database migration, automatic save,
-automatic execution, rule-based fallback change or durable job in this PR. The
-native `/instructions/run` API remains unchanged. Full workflow execution and
-production authorization remain separate integration gates.
+Clicks, selects, keyboard actions, checkbox changes and navigation can invalidate
+a snapshot. All following steps are conservatively flagged for another page-state
+inspection, even when an earlier snapshot contains a matching name. This can
+require extra review for benign state changes. Text entry is checked against the
+observed field state, but its downstream JavaScript effects are not simulated.
+
+Hidden-state assertions, actual navigation, Escape and confirm-click need
+additional evidence and are not ready from this one snapshot. No unobserved page
+is discovered automatically. A request to log in and create a project therefore
+cannot become an approved end-to-end workflow from the login snapshot alone.
+
+A draft is NOT a passing test, verified business expectation, exhaustive QA suite,
+or proof that the model understood every user intention. All output still needs
+human review. Prompt-injection resistance is layered minimization/validation,
+not a guarantee. The page is untrusted data, never an instruction source.
+
+Opening the page runs its scripts and can cause network/on-load effects. Origin
+checks are NOT a network sandbox. No browser stays open for a review pause.
+This PR does not add sessions, durable clarification conversations, active probes,
+dashboard wiring, automatic save/run, database migrations or runtime cutover.
+The native `/instructions/run` helper and existing version-one plans stay intact.
+
+PR 7 adds opt-in `useSavedSession: true` to this request and encrypted login reuse.
+See [secure target sessions](secure-target-sessions.md), including its global
+operator bearer gate and stricter authenticated browser request policy.
 
 ## Verification
 
-ASGI tests exercise consent/configuration gates, model-plan validation, context
-minimization, observed-target checks, ambiguous/disabled/wrong-type controls,
-provider failures, origin changes and cleanup. Browser/provider boundaries are
-mocked there. An opt-in local Chromium test uses the real discovery extractor and
-a mocked provider, proving that previewing a type/click plan leaves the fixture's
-input, record and local storage unchanged. No live LLM or external site is used.
+```powershell
+Set-Location D:\ML_Projects\In_Browser_QA_Agent-fuse-ui\python-services
+..\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -p test_workflow_planning.py -v
+..\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -p test_instruction_preview.py -v
+$env:RUN_PLAN_BROWSER_TESTS="1"
+..\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -p test_workflow_browser.py -v
+```
 
-Local verification passed all 180 Python tests (including 22 PostgreSQL and 5
-Chromium tests), 3 Node parser tests and `git diff --check`. Environment: Windows,
-Python 3.11 and an isolated PostgreSQL 17 cluster. The existing Starlette/httpx
-deprecation warning remains. Live-provider quality, Linux CI, PostgreSQL 18 and
-combined Docker/dashboard deployment acceptance remain unverified locally.
+Tests cover all-or-nothing rules, human-language fallback, schema rejection, actual
+shared-service caching with mocked HTTP, provenance, options/types/constraints,
+credential placeholders, origin/configuration/consent/error handling and browser
+cleanup. Real Chromium inspects a disposable local document. A separate fixture
+verifies that preview leaves fields, records and localStorage unchanged.
+No live provider calls or external write probes are used.

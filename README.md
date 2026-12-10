@@ -6,7 +6,23 @@ This project is being developed as a Fusemachines AI Fellowship capstone project
 
 ## Backend Integration Status
 
+The develop-based [draft integration stack](docs/develop-integration-status.md)
+tracks delivered slices and remaining work. Opt-in [Site Analysis setup and
+verification boundaries](docs/site-analysis-workspace.md) do not change the
+default backend or authorize production migrations.
+
 The shared repository currently contains both the Express dashboard API and a separate FastAPI service. The proposed [FastAPI integration contract](docs/fastapi-integration-contracts.md) describes how to extend `python-services/`, preserve existing Python features, migrate data safely, and connect the dashboard. It is a review proposal, not a completed runtime migration; this documentation does not change startup commands or deployment routing.
+
+The expanded demo's workflows, seed data, local-only login and verification
+commands are documented in [Target Demo Workflows](docs/target-demo-workflows.md).
+Python AI settings, accounting, cache and opt-in diagnostics are documented in
+[Shared AI Service](docs/shared-ai-service.md); they do not switch dashboard routing.
+Review-only rules-first parsing and version-two LLM drafts are documented in
+[Workflow Preview](docs/dashboard-instruction-preview.md).
+Optional encrypted login reuse and the operator access gate are documented in
+[Secure Target Sessions](docs/secure-target-sessions.md); this remains disabled by default.
+The optional queue, separate worker, cancellation and recovery rules are described
+in [Background Jobs](docs/background-jobs.md). Jobs also remain disabled by default.
 
 ## Project Members
 
@@ -777,6 +793,10 @@ chore(repo): ignore generated server data
 ```
 
 ## Pull Request Checklist
+
+The opt-in Python-backed Test Runner, Library and History setup is documented in
+[FastAPI core workspace](docs/dashboard-fastapi-core.md). The default workspace
+continues to use Express until the later runtime acceptance/cutover PR.
 
 Before opening a PR:
 
