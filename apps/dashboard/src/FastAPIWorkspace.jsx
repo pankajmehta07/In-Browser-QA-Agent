@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BookOpenCheck, Copy, FlaskConical, History, Menu, Pencil, Play, Plus, RefreshCw, Save, Shield, Sparkles, Square, Trash2, X } from "lucide-react";
 import SiteAnalysisPanel from "./SiteAnalysisPanel.jsx";
+import PageAgentPanel from './PageAgentPanel.jsx';
 import { apiRequest, jsonRequest, API_BASE_URL } from "./api.js";
 import { dataRequest, definitionBody, deleteSelection, executionRequest, submitJob, terminalJob } from "./fastapi-client.js";
 import "./fastapi-workspace.css";
 
-const views = [["runner", "Test Runner", FlaskConical], ["analysis", "Site Analysis", Shield], ["tests", "Test Library", BookOpenCheck], ["history", "Run History", History]];
+const views = [["runner", "Test Runner", FlaskConical], ["analysis", "Site Analysis", Shield], ['agent', 'Page Agent', Sparkles], ["tests", "Test Library", BookOpenCheck], ["history", "Run History", History]];
 const blank = () => ({ name: "", instruction: "", variant: "original", reruns: 1, plan: "",
   configuration: JSON.stringify({ category: "Manual", use_saved_session: false, variables: {}, expected_outcome: "" }, null, 2) });
 const format = value => JSON.stringify(value, null, 2);
@@ -147,6 +148,7 @@ export default function FastAPIWorkspace() {
       <div className="page-container">
         {error && <p className="error-banner" role="alert">{error}</p>}{notice && <p className="fast-notice" role="status">{notice}</p>}
         {view === "analysis" && <SiteAnalysisPanel Dialog={Consent} />}
+        {view === 'agent' && <PageAgentPanel Dialog={Consent} onPublished={refresh} />}
         {view === "runner" && <section className="stat-grid" aria-label="All-time metrics">{[["Total runs", metrics?.totalRuns], ["Pass rate", metrics?.passRate == null ? null : `${metrics.passRate}%`], ["Healed runs", metrics?.healedRuns], ["Saved tests", metrics?.savedTests]].map(([label, value]) => <article className="stat-card" key={label}><div><p>{label}</p><strong>{value ?? "Not available"}</strong></div></article>)}</section>}
         {view === "runner" && <>
           <header className="page-header"><h1>Test Runner</h1><button className="secondary-button" disabled={busy || !!active} onClick={() => { setEditing(null); setForm(blank()); setPreview(null); setRevisions([]); }}><Plus size={16} />New test</button></header>

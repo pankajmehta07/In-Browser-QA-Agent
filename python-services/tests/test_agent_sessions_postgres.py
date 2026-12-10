@@ -1,4 +1,5 @@
 import os
+import copy
 import unittest
 import uuid
 import threading
@@ -107,3 +108,61 @@ class AgentStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fresh['data']['cases'])
         self.assertEqual((await self.query('SELECT count(*) FROM agent_transitions'))[0][0], 1)
         self.assertEqual(server.writes, [])
+        case_id = fresh['data']['cases'][0]['id']
+        with patch.dict(os.environ, {'ENABLE_PAGE_AGENT': 'true', 'AGENT_ALLOWED_ORIGINS': target,
+                                    'AGENT_ALLOW_LOOPBACK': 'true', 'TARGET_APP_URL': target}):
+            trial = await sessions.trial(created['id'], case_id, fresh['revision'], 'owned-trial', target)
+            duplicate = await sessions.trial(created['id'], case_id, fresh['revision'], 'owned-trial', target)
+            self.assertEqual(trial['id'], duplicate['id'])
+            self.assertEqual((await self.query('SELECT count(*) FROM tests'))[0][0], 0)
+            self.assertTrue(await Worker(self.store).run_once())
+            result = await sessions.get(trial['id'])
+        self.assertEqual(result['data']['trialResult']['status'], 'passed')
+        self.assertFalse(result['data']['trialResult']['applicationBugConfirmed'])
+        self.assertTrue(result['data']['cases'][0]['executed'])
+        self.assertFalse((await sessions.get(created['id']))['data']['cases'][0]['executed'])
+        self.assertEqual(len(await sessions.trials(created['id'])), 1)
+        self.assertEqual((await self.query('SELECT count(*) FROM tests'))[0][0], 0)
+        self.assertEqual(server.writes, [])
+        with self.assertRaises(JobConflict): await sessions.resume(trial['id'], acknowledge=True)
+        hypothetical = copy.deepcopy(fresh['data']['cases'][0]['draft'])
+        hypothetical.update(expectationSource='hypothesis', expected='The heading is different from the observed heading.')
+        hypothetical['assertions'][0].update(action='check_text', value='Not the catalog')
+        edited = await sessions.edit_case(created['id'], case_id, fresh['revision'], hypothetical)
+        with patch.dict(os.environ, {'ENABLE_PAGE_AGENT': 'true', 'AGENT_ALLOWED_ORIGINS': target,
+                                    'AGENT_ALLOW_LOOPBACK': 'true', 'TARGET_APP_URL': target}):
+            failed = await sessions.trial(created['id'], case_id, edited['revision'], 'hypothesis-trial', target)
+            self.assertTrue(await Worker(self.store).run_once())
+            experiment = await sessions.get(failed['id'])
+        self.assertEqual(experiment['data']['trialResult']['status'], 'failed')
+        self.assertFalse(experiment['data']['trialResult']['applicationBugConfirmed'])
+        self.assertEqual(result['data']['cases'][0]['draft']['expectationSource'], 'observed')
+        self.assertEqual((await self.query('SELECT count(*) FROM tests'))[0][0], 0)
+        self.assertEqual(server.writes, [])
+
+    async def test_reviewed_edits_publication_and_duplicate_retry_preserve_pinned_history(self):
+        from test_agent_drafts import fixture
+        from core.agent_drafts import review_case
+        sessions, job, row = await self.create()
+        graph, case = fixture()
+        row['data']['graph'] = graph
+        row['data']['cases'] = [{'id': 'case-one', **review_case(case, graph)}]
+        row = await sessions.save(job, row['data'], row['revision'])
+        with self.assertRaises(JobConflict): await sessions.publish(job['id'], 'case-one', row['revision'], fixtures.TARGET)
+        await self.store.finish(job['id'], job['owner_token'], 'completed')
+        first = await sessions.publish(job['id'], 'case-one', row['revision'], fixtures.TARGET)
+        second = await sessions.publish(job['id'], 'case-one', row['revision'], fixtures.TARGET)
+        self.assertEqual(first['testId'], second['testId'])
+        self.assertTrue(second['alreadyPublished'])
+        self.assertEqual((await self.query('SELECT count(*) FROM tests'))[0][0], 1)
+        self.assertEqual((await self.query('SELECT count(*) FROM test_revisions'))[0][0], 1)
+        changed = {**case, 'name': 'Revised smoke case'}
+        edited = await sessions.edit_case(job['id'], 'case-one', row['revision'], changed)
+        self.assertEqual(edited['data']['cases'][0]['draft']['name'], changed['name'])
+        with self.assertRaises(JobConflict): await sessions.edit_case(job['id'], 'case-one', row['revision'], case)
+        self.assertEqual((await self.query('SELECT name FROM tests'))[0][0], case['name'])
+        self.assertNotIn('critic', edited['data']['cases'][0])
+        await self.query('DELETE FROM tests')
+        restored = await sessions.edit_case(job['id'], 'case-one', edited['revision'], case)
+        with self.assertRaises(JobConflict):
+            await sessions.publish(job['id'], 'case-one', restored['revision'], fixtures.TARGET)

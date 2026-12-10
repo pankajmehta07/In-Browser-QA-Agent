@@ -100,6 +100,13 @@ class Orchestrator:
             raise StaleControlError('Restored structure changed; inspect again.')
 
     async def model(self, role, payload, output_type, *, validate=None):
+        evidence = payload.get('evidence', {})
+        observations = [*evidence.get('observations', []), *evidence.get('frontier', [])]
+        self.data['evidenceDiagnostics'] = [*self.data.get('evidenceDiagnostics', []), {
+            'role': role, 'offeredStates': len(observations),
+            'offeredControls': sum(len(state['controls']) for state in observations),
+            'omittedControls': evidence.get('omittedControls', 0), 'omittedStates': evidence.get('omittedStates', 0)}][-20:]
+        await self.save()
         if self.service is None:
             self.service = get_ai_service()
             self.service.settings = replace(self.service.settings, max_request_bytes=18000)
@@ -250,6 +257,9 @@ class Orchestrator:
         DiscoveryPolicy.from_env(self.job['payload']['target'])
         self.data['status'] = 'running'
         await self.save()
+        if self.data.get('operation') == 'trial':
+            from core.agent_trial import run_trial
+            return await run_trial(self)
         try:
             remaining = self.row['expires_at'].timestamp() - datetime.now(timezone.utc).timestamp()
             if remaining <= 0: raise ExplorationLimit('time_limit')

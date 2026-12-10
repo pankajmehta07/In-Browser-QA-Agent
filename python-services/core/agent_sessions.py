@@ -40,8 +40,10 @@ def public_session(row, *, detail=True):
         'reason': data['reason'], 'actionCount': data['actionCount'], 'options': data['options'],
         'budgetTokens': row['budget_tokens'], 'explorerTokens': row['explorer_tokens'],
         'target': data['target'], 'caseCount': len(data['cases']), 'safeToReplay': False}
+    result.update(operation=data.get('operation', 'discovery'), trialOf=data.get('trialOf'), trialResult=data.get('trialResult'))
     if detail:
         result.update(cases=data['cases'], questions=data['questions'], usage=data['usage'],
+            evidenceDiagnostics=data.get('evidenceDiagnostics', []),
             events=data['events'], journal=({'status': data['journal']['status']} if data['journal'] else None),
             states=[{'id': state['id'], 'url': state['url'], 'title': state.get('title', ''),
                      'controlCount': len(state['controls']), 'metadata': state.get('observationMetadata', {})}

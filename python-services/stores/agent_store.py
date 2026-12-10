@@ -37,22 +37,114 @@ class AgentStore(JobStore):
 
     async def create(self, key, data, target):
         if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', key): raise JobConflict('Provide a bounded Idempotency-Key.')
+        return await self._transaction(lambda connection: self._admit(connection, key, data, target))
+
+    def _admit(self, connection, key, data, target):
         request_hash = digest({'format': data['format'], 'request': data['request'], 'target': target})
         identity = uuid.uuid4()
-        def create(connection):
-            connection.execute('''INSERT INTO background_jobs(id,scope,idempotency_key,request_hash,kind,payload)
-                VALUES (%s,%s,%s,%s,'page_agent',%s) ON CONFLICT(scope,idempotency_key) DO NOTHING''',
-                (identity, self.settings.scope, key, request_hash, Jsonb({'version': 1, 'target': target})))
-            job = connection.execute('SELECT id,request_hash,kind FROM background_jobs WHERE scope=%s AND idempotency_key=%s',
-                                     (self.settings.scope, key)).fetchone()
-            if job['request_hash'] != request_hash or job['kind'] != 'page_agent':
-                raise JobConflict('This key belongs to a different reviewed request.')
-            if job['id'] == identity:
-                connection.execute('''INSERT INTO agent_sessions(scope,id,data,token_limit,expires_at)
-                    VALUES (%s,%s,%s,%s,NOW()+make_interval(secs=>%s))''',
-                    (self.settings.scope, identity, Jsonb(data), data['options']['tokenBudget'], data['options']['timeoutSeconds']))
-            return self._load(connection, job['id'])
-        return await self._transaction(create)
+        checkpoint = copy.deepcopy(data)
+        states, edges = checkpoint['graph']['states'], checkpoint['graph']['edges']
+        checkpoint['graph'].update(states=[], edges=[])
+        if len(json.dumps(checkpoint).encode()) > 1048576 or sum(len(json.dumps(s).encode()) for s in states) > 8388608:
+            raise JobConflict('Pinned session evidence exceeds the storage ceiling.')
+        connection.execute('''INSERT INTO background_jobs(id,scope,idempotency_key,request_hash,kind,payload)
+            VALUES (%s,%s,%s,%s,'page_agent',%s) ON CONFLICT(scope,idempotency_key) DO NOTHING''',
+            (identity, self.settings.scope, key, request_hash, Jsonb({'version': 1, 'target': target})))
+        job = connection.execute('SELECT id,request_hash,kind FROM background_jobs WHERE scope=%s AND idempotency_key=%s',
+                                 (self.settings.scope, key)).fetchone()
+        if job['request_hash'] != request_hash or job['kind'] != 'page_agent':
+            raise JobConflict('This key belongs to a different reviewed request.')
+        if job['id'] == identity:
+            connection.execute('''INSERT INTO agent_sessions(scope,id,data,token_limit,expires_at)
+                VALUES (%s,%s,%s,%s,NOW()+make_interval(secs=>%s))''',
+                (self.settings.scope, identity, Jsonb(checkpoint), data['options']['tokenBudget'], data['options']['timeoutSeconds']))
+            for ordinal, state in enumerate(states):
+                connection.execute('INSERT INTO agent_observations(scope,session_id,identity,ordinal,snapshot) VALUES (%s,%s,%s,%s,%s)',
+                                   (self.settings.scope, identity, state['id'], ordinal, Jsonb(state)))
+            for ordinal, edge in enumerate(edges):
+                connection.execute('INSERT INTO agent_transitions(scope,session_id,ordinal,source,destination,action) VALUES (%s,%s,%s,%s,%s,%s)',
+                                   (self.settings.scope, identity, ordinal, edge['from'], edge['to'], Jsonb(edge['action'])))
+        return self._load(connection, job['id'])
+
+    def _reviewed(self, connection, identity, case_id, revision):
+        job = connection.execute('SELECT * FROM background_jobs WHERE scope=%s AND id=%s FOR UPDATE',
+                                 (self.settings.scope, identity)).fetchone()
+        if not job or job['kind'] != 'page_agent' or job['status'] in {'queued', 'running', 'cancelling'}:
+            raise JobConflict('Wait for discovery to stop before changing or using a draft.')
+        connection.execute('SELECT id FROM agent_sessions WHERE scope=%s AND id=%s FOR UPDATE', (self.settings.scope, identity))
+        row = self._load(connection, identity)
+        if not row or row['revision'] != revision or row['data'].get('operation') == 'trial':
+            raise JobConflict('Drafts changed; reload before submitting this action.')
+        entry = next((case for case in row['data']['cases'] if case['id'] == case_id), None)
+        if not entry: raise JobConflict('Draft not found in the selected session.')
+        return job, row, entry
+
+    async def edit_case(self, identity, case_id, revision, raw):
+        from core.agent_drafts import review_case
+        def edit(connection):
+            _, row, entry = self._reviewed(connection, identity, case_id, revision)
+            try: updated = {'id': entry['id'], **review_case(raw, row['data']['graph'])}
+            except ValueError as error: raise JobConflict(str(error)) from None
+            row['data']['cases'] = [updated if case['id'] == case_id else case for case in row['data']['cases']]
+            row['data']['graph'].update(states=[], edges=[])
+            connection.execute('UPDATE agent_sessions SET data=%s,revision=revision+1 WHERE scope=%s AND id=%s',
+                               (Jsonb(row['data']), self.settings.scope, identity))
+            return self._load(connection, identity)
+        return await self._transaction(edit)
+
+    async def trial(self, identity, case_id, revision, key, target):
+        from core.agent_drafts import trial_errors
+        from core.agent_sessions import CreateSession, initial_session
+        def admit(connection):
+            job, row, entry = self._reviewed(connection, identity, case_id, revision)
+            if job['payload']['target'] != target: raise JobConflict('Operator target changed; review a new session.')
+            errors = trial_errors(entry['draft'], row['data']['graph'], target)
+            if errors: raise JobConflict(' '.join(errors))
+            data = initial_session(CreateSession(goal=row['data']['goal'], confirmPageRead=True), target)
+            data.update(operation='trial', stage='trial', graph=copy.deepcopy(row['data']['graph']), cases=[copy.deepcopy(entry)],
+                        trialOf={'sessionId': str(identity), 'caseId': case_id, 'revision': revision})
+            data['options'] = row['data']['options']
+            data['request'] = {'operation': 'trial', **data['trialOf'], 'digest': digest(entry['draft'])}
+            return self._admit(connection, key, data, target)
+        if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', key): raise JobConflict('Provide a bounded Idempotency-Key.')
+        return await self._transaction(admit)
+
+    async def trials(self, identity):
+        def read(connection):
+            return connection.execute('''SELECT s.id,s.revision,s.data,s.budget_tokens,s.explorer_tokens,j.status AS job_status
+                FROM agent_sessions s JOIN background_jobs j ON s.id=j.id AND s.scope=j.scope
+                WHERE s.scope=%s AND s.data->'trialOf'->>'sessionId'=%s ORDER BY j.created_at DESC LIMIT 50''',
+                (self.settings.scope, str(identity))).fetchall()
+        return await self._transaction(read)
+
+    async def publish(self, identity, case_id, revision, target):
+        from core.agent_drafts import compile_case
+        from core.agent_contracts import public_url
+        from parser.test_configuration import TestConfiguration
+        def publish(connection):
+            job, row, entry = self._reviewed(connection, identity, case_id, revision)
+            if job['payload']['target'] != target or public_url(target) != target:
+                raise JobConflict('Publication requires the unchanged query-free operator target.')
+            case = entry['draft']
+            try: plan = compile_case(case, row['data']['graph'], target)
+            except ValueError as error: raise JobConflict(str(error)) from None
+            fingerprint = digest(case)
+            old = connection.execute('''SELECT test_id FROM agent_publications WHERE scope=%s AND session_id=%s
+                AND case_id=%s AND case_digest=%s''', (self.settings.scope, identity, case_id, fingerprint)).fetchone()
+            if old:
+                if old['test_id'] is None: raise JobConflict('This published definition was deleted; review its retained history.')
+                return {'testId': str(old['test_id']), 'alreadyPublished': True}
+            configuration = TestConfiguration(target_url=target, category=case['category'].strip() or 'Page Agent',
+                expected_outcome=case['expected'], source_metadata={'page_agent_id': str(identity), 'case_id': case_id,
+                'session_revision': revision, 'draft_digest': fingerprint, 'reviewed': True, 'executed': False}).model_dump()
+            test_id = uuid.uuid4()
+            connection.execute('''INSERT INTO tests(id,name,instruction,variant,reruns,plan,configuration)
+                VALUES (%s,%s,%s,'original',1,%s,%s)''',
+                (test_id, case['name'], row['data']['goal'], Jsonb(plan), Jsonb(configuration)))
+            connection.execute('INSERT INTO agent_publications(scope,session_id,case_id,case_digest,test_id) VALUES (%s,%s,%s,%s,%s)',
+                               (self.settings.scope, identity, case_id, fingerprint, test_id))
+            return {'testId': str(test_id), 'alreadyPublished': False}
+        return await self._transaction(publish)
 
     async def save(self, job, data, revision, *, owner=None):
         saved = copy.deepcopy(data)
@@ -108,6 +200,8 @@ class AgentStore(JobStore):
             if not job or job['kind'] != 'page_agent': return None
             row = self._load(connection, identity)
             data = row['data']
+            if data.get('operation') == 'trial':
+                raise JobConflict('Trials cannot replay after interruption. Inspect the evidence before starting a new confirmed experiment.')
             if job['status'] not in {'interrupted', 'failed', 'completed'} or data['status'] == 'completed' or data['resumes'] >= 3:
                 raise JobConflict('Only partial sessions can resume, at most three times.')
             if data.get('retryAt', 0):

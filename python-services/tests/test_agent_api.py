@@ -22,7 +22,9 @@ class AgentApiTests(unittest.TestCase):
         self.row = {'id': uuid.uuid4(), 'revision': 1, 'budget_tokens': 0, 'explorer_tokens': 0, 'job_status': 'queued',
                     'data': initial_session(CreateSession(goal='Test search', confirmPageRead=True), self.target)}
         self.store = SimpleNamespace(create=AsyncMock(return_value=self.row), get=AsyncMock(return_value=self.row),
-            list=AsyncMock(return_value=[self.row]), resume=AsyncMock(return_value=self.row), recover=AsyncMock())
+            list=AsyncMock(return_value=[self.row]), resume=AsyncMock(return_value=self.row), recover=AsyncMock(),
+            edit_case=AsyncMock(return_value=self.row), trial=AsyncMock(return_value=self.row),
+            trials=AsyncMock(return_value=[]), publish=AsyncMock(return_value={'testId': 'one', 'alreadyPublished': False}))
         stack.enter_context(patch('api.routers.page_agent.AgentStore', return_value=self.store))
         self.client = stack.enter_context(TestClient(app))
         self.headers = {'Authorization': 'Bearer ' + self.token, 'Idempotency-Key': 'one', 'Expected-Target': self.target}
@@ -53,3 +55,18 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/page-agent/{self.row['id']}/resume", headers=self.headers,
                                          json={'confirm': True, 'acknowledgeUncertain': True}).status_code, 202)
         self.store.resume.assert_awaited_once_with(self.row['id'], acknowledge=True)
+
+    def test_draft_actions_require_revision_and_separate_confirmation(self):
+        from test_agent_drafts import fixture
+        _, draft = fixture()
+        root = f"/page-agent/{self.row['id']}/cases/case-one"
+        for suffix in ('/trial', '/publish'):
+            self.assertEqual(self.client.post(root + suffix, headers=self.headers, json={'confirm': True}).status_code, 422)
+            self.assertEqual(self.client.post(root + suffix, headers=self.headers, json={'confirm': False, 'expectedRevision': 1}).status_code, 422)
+        body = {'confirm': True, 'expectedRevision': 1}
+        self.assertEqual(self.client.put(root, headers=self.headers, json={**body, 'draft': draft}).status_code, 200)
+        self.store.edit_case.assert_awaited_once_with(self.row['id'], 'case-one', 1, draft)
+        self.assertEqual(self.client.post(root + '/trial', headers=self.headers, json=body).status_code, 202)
+        self.store.trial.assert_awaited_once_with(self.row['id'], 'case-one', 1, 'one', self.target)
+        self.assertEqual(self.client.post(root + '/publish', headers=self.headers, json=body).status_code, 200)
+        self.store.publish.assert_awaited_once_with(self.row['id'], 'case-one', 1, self.target)

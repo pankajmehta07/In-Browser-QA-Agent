@@ -6,6 +6,9 @@ authenticate on target websites, or permit submissions. Those capabilities need
 their own reviewed authorization and compatibility work. Existing CLI, saved
 plans, scans and published graph references are unchanged.
 
+The dependent [workspace slice](page-agent-workspace.md) adds editing, anonymous
+unsaved trials and restricted lossless publication; it does not enable target writes.
+
 ## Setup and API
 
 Apply migration 0011 explicitly on a reviewed database. API startup never runs
