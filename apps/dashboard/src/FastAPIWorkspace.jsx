@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { BookOpenCheck, Copy, FlaskConical, History, Menu, Pencil, Play, Plus, RefreshCw, Save, Shield, Sparkles, Square, Trash2, X } from "lucide-react";
 import SiteAnalysisPanel from "./SiteAnalysisPanel.jsx";
 import PageAgentPanel from './PageAgentPanel.jsx';
+import VoiceInput from './VoiceInput.jsx';
 import { apiRequest, jsonRequest, API_BASE_URL } from "./api.js";
 import { dataRequest, definitionBody, deleteSelection, executionRequest, submitJob, terminalJob } from "./fastapi-client.js";
 import "./fastapi-workspace.css";
@@ -158,6 +159,7 @@ export default function FastAPIWorkspace() {
               <fieldset className="fast-fields" disabled={busy || !!active}>
                 <label>Test name<input value={form.name} onChange={e => change("name", e.target.value)} /></label>
                 <label>Instructions<textarea aria-label="Instructions" value={form.instruction} onChange={e => change("instruction", e.target.value)} /></label>
+                <VoiceInput disabled={busy || !!active} onApply={value => change('instruction', value)} />
                 <div className="inline-fields"><label>Target DOM<select value={form.variant} onChange={e => change("variant", e.target.value)}>{["original", "changed", "flaky"].map(item => <option key={item}>{item}</option>)}</select></label><label>Repeat<select value={form.reruns} onChange={e => change("reruns", e.target.value)}>{[1, 2, 3, 4, 5].map(item => <option key={item}>{item}</option>)}</select></label></div>
                 <ConfigurationEditor value={form.configuration} onChange={value => change("configuration", value)} />
                 <PlanEditor value={form.plan} onChange={value => change("plan", value)} />

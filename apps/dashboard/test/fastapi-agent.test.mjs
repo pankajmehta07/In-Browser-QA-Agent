@@ -19,7 +19,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function setup(t, viewport = { width: 1440, height: 1050 }) {
+async function setup(t, viewport = { width: 1440, height: 1050 }, voice = false) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   t.after(() => context.close());
   const page = await context.newPage(); page.setDefaultTimeout(5000);
@@ -37,6 +37,11 @@ async function setup(t, viewport = { width: 1440, height: 1050 }) {
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api', '');
     const reply = value => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
+    if (path === '/voice/configuration') return reply({ enabled: voice });
+    if (path === '/voice/transcribe') {
+      state.writes.push({ path, headers: request.headers() });
+      return reply({ text: 'खोजी गर्नुहोस्', reviewRequired: true });
+    }
     if (request.method() !== 'GET') state.writes.push({ path, body: request.postDataJSON(), headers: request.headers() });
     if (path === '/compat/health') return reply({ ok: true });
     if (path === '/compat/metrics') return reply({ totalRuns: 0, savedTests: 0 });
@@ -73,6 +78,33 @@ async function setup(t, viewport = { width: 1440, height: 1050 }) {
 }
 
 async function select(page) { await page.getByRole('button', { name: /Test catalog search.*completed/ }).click(); }
+
+test('voice consent produces an editable preview without submitting or overwriting instructions', async t => {
+  const { page, state } = await setup(t, { width: 390, height: 844 }, true);
+  await page.getByLabel('Testing goal', { exact: true }).fill('Original goal');
+  await page.getByText('Voice input', { exact: true }).click();
+  await page.getByLabel('Voice recording', { exact: true }).setInputFiles({ name: 'voice.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(32044) });
+  await expect(page.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
+  assert.equal(state.writes.length, 0);
+  await page.getByLabel('Allow this audio to be sent for transcription').check();
+  await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(page.getByLabel('Transcript preview', { exact: true })).toHaveValue('खोजी गर्नुहोस्');
+  await expect(page.getByLabel('Testing goal', { exact: true })).toHaveValue('Original goal');
+  await page.getByLabel('Transcript preview', { exact: true }).fill('');
+  await expect(page.getByRole('button', { name: 'Use reviewed transcript', exact: true })).toBeDisabled();
+  await page.getByLabel('Transcript preview', { exact: true }).fill('Reviewed search goal');
+  await page.getByRole('button', { name: 'Use reviewed transcript', exact: true }).click();
+  await expect(page.getByLabel('Testing goal', { exact: true })).toHaveValue('Reviewed search goal');
+  assert.equal(await page.getByLabel('Voice recording', { exact: true }).inputValue(), '');
+  assert.deepEqual(state.writes.map(row => row.path), ['/voice/transcribe']);
+  assert.equal(state.writes[0].headers['x-voice-consent'], 'true');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (process.env.BROWSERQA_CAPTURE_UI === '1') {
+    const directory = fileURLToPath(new URL('../../../output/playwright/', import.meta.url));
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: directory + 'voice-mobile.png', fullPage: true });
+  }
+});
 
 test('conversation and diagnostics load without provider requests', async t => {
   const { page, state } = await setup(t); await select(page);

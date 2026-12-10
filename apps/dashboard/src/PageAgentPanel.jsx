@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, MessageSquare, Pencil, Play, Plus, RefreshCw, Save, Square } from 'lucide-react';
 import { apiRequest, jsonRequest } from './api.js';
+import VoiceInput from './VoiceInput.jsx';
 import './page-agent.css';
 
 const active = row => row && ['queued', 'running', 'cancelling'].includes(row.jobStatus);
@@ -170,7 +171,8 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       </aside>
       <div className="agent-content">
         {!identity && <form className="agent-goal fast-fields" onSubmit={requestDiscovery}>
-          <label>Testing goal<textarea required maxLength={2000} value={goal} onChange={event => setGoal(event.target.value)} /></label>
+          <label>Testing goal<textarea aria-label="Testing goal" required maxLength={2000} value={goal} onChange={event => setGoal(event.target.value)} /></label>
+          <VoiceInput disabled={busy || running} onApply={setGoal} />
           <fieldset className="agent-mode"><legend>Mode</legend>{[['legacy', 'Legacy'], ['llm', 'LLM']].map(([value, label]) => <label key={value}><input type="radio" name="agent-mode" value={value} checked={mode === value} onChange={() => setMode(value)} />{label}</label>)}</fieldset>
           {mode === 'llm' && <label className="fast-checkbox"><input type="checkbox" checked={critic} onChange={event => setCritic(event.target.checked)} />Advisory critique</label>}
           <p className="agent-target">{configuration?.target || 'No authorized target'}</p>
@@ -245,6 +247,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       {consent.kind === 'edit' && <label className="agent-edit-label">Draft definition<textarea className="agent-json" value={editText} onChange={event => setEditText(event.target.value)} spellCheck={false} /></label>}
       {consent.kind === 'refine' && <div className="fast-fields"><p>{consent.name}</p>
         <label>Changes requested<textarea maxLength={2000} value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
+        <VoiceInput disabled={busy} onApply={setFeedback} />
         <label className="fast-checkbox"><input type="checkbox" checked={allowRefine} onChange={event => setAllowRefine(event.target.checked)} />Allow AI refinement</label>
         <p>Use this conversation's saved evidence and remaining token allowance. Published tests and authorization stay unchanged. No browser test will run.</p>
         <label className="fast-checkbox"><input type="checkbox" checked={changeGoal} onChange={event => setChangeGoal(event.target.checked)} />Change conversation goal</label>

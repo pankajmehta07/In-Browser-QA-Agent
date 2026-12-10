@@ -22,6 +22,10 @@
 .fast-workspace .header-actions { flex-wrap: wrap; }
 .fast-notice { background: #e1f5e9; border-left: 3px solid #147d52; padding: 12px; color: #192e29; }
 .fast-workspace .error-banner { overflow-wrap: anywhere; }
+.voice-input { min-width: 0; border-block: 1px solid var(--line); padding-block: 10px; }
+.voice-input summary { cursor: pointer; min-height: 44px; align-content: center; }
+.voice-input summary svg { vertical-align: middle; margin-right: 8px; }
+.voice-input p { overflow-wrap: anywhere; }
 .fast-library { overflow-x: auto; background: white; border-block: 1px solid var(--line); }
 .fast-library table { border-collapse: collapse; width: 100%; min-width: 680px; }
 .fast-library th, .fast-library td { padding: 14px; text-align: left; border-bottom: 1px solid var(--line); }

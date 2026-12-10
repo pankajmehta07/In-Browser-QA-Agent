@@ -38,5 +38,11 @@ test("local FastAPI gateway injects private auth but refuses foreign origins and
     headers: { 'Content-Type': 'application/json', 'Expected-Target': 'https://staging.example/' }, body: '{}' });
   assert.equal(agent.status, 200);
   assert.equal(consentTarget, 'https://staging.example/');
+  const beforeVoice = seen.length;
+  assert.equal((await fetch(`${url}/api/voice/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: Buffer.alloc(44) })).status, 422);
+  assert.equal((await fetch(`${url}/api/voice/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Voice-Consent': 'true' }, body: Buffer.alloc(1000001) })).status, 413);
+  assert.equal(seen.length, beforeVoice);
+  assert.equal((await fetch(`${url}/api/voice/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Voice-Consent': 'true' }, body: Buffer.alloc(44) })).status, 200);
+  assert.equal(seen.at(-1).url, '/voice/transcribe');
   assert.throws(() => fastapiGateway({ target: "https://outside.invalid", token: "secret" }), /loopback/);
 });
