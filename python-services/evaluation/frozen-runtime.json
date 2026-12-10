@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "files": {
+    "core/agent_inspection.py": "845c40604f6c806c5116020f0b300c473d80176e12e4357dfd28b81824889819",
+    "core/agent_grounding.py": "b609332732c4868ed9aacbd3b49c3f25cf94d5bce52f165a675f17c7887cc1d7",
+    "core/agent_contracts.py": "1afad4e522c49d51ab7705c432a11470c679f697e49990bae64310f271ea6c90",
+    "core/ai_service.py": "fc332469250d0347457862f008008277d50ad4e16715740541da526d9d53f3db",
+    "core/agent_evidence.py": "334e66f11537867eeeaafff4d725125b490bba0e5fc1b57d600d8fc140417cbd",
+    "core/agent_browser.py": "ce468a27a14ba50a6683de11367390a5904f1211806878a99e76bb5143509db7",
+    "core/agent_frontier.py": "1f5f234ab41fd7ffcde7db799117d4c6f75eb26d9802d6b9b4dc28dab0f7b8c9",
+    "core/agent_orchestrator.py": "f5cecaf40d6cd1458894f0347e31b7682ed2b1ccbf984d590d41bec72d26450c"
+  },
+  "baselineCommit": "74f1a47"
+}

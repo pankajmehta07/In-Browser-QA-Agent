@@ -1,0 +1,2 @@
+<!doctype html><title>Basket</title><h1>Basket</h1><article id="item"><h2>Notebook</h2><label>Quantity<input id="quantity" type="number" min="1" max="5" value="1"></label><button id="remove">Remove Notebook</button></article><p>Subtotal: <output id="total">12</output></p>
+<script>const bug=new URLSearchParams(location.search).get('bug');quantity.oninput=()=>total.value=bug==='total'?'12':String(Number(quantity.value)*12);remove.onclick=()=>{if(bug!=='remove'){item.remove();total.value='0'}};</script>
