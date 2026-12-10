@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-17 have implementations with the
+As of 2026-12-10, slices 1-18 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 18-24 below remain pending;
+Slices 19-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -34,6 +34,7 @@ the complete prototype has not been migrated or enabled in develop.
 | 14 | [#64](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/64) | slice 13 |
 | 15 | [#65](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/65) | slice 14 |
 | 16 | [#66](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/66) | slice 15 |
+| 17 | [#67](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/67) | slice 16 |
 
 Slice 16 adds selected-draft conversational feedback, optional explicitly confirmed
 goal updates, scoped message history, checkpointed proposals, and atomic revision
@@ -51,6 +52,27 @@ including isolated PostgreSQL and owned Chromium fixtures. All 26 FastAPI
 dashboard/gateway checks, both dashboard production builds and Compose validation
 passed. See [voice workflows](voice-workflows.md). All three CI jobs for slices
 15 and 16 passed. No live provider request, deployment or release gate is implied.
+
+Slice 18 adds separately authorized, revision-pinned scheduled native suites,
+expiring consent, occurrence limits, atomic admission, no catch-up bursts,
+and cancellation/expiry checks at execution checkpoints. It inherits the native
+saved-plan runtime rather than the adaptive browser transport. Failed or uncertain
+occurrences pause instead of automatically replaying. Saved sessions are not
+loaded. See [scheduled suites](scheduled-suites.md). Final verification is
+478 passing full-backend tests followed by seven focused PostgreSQL/worker checks
+and three contract/API checks. All 27 dashboard/gateway checks passed in the final
+serial run with desktop/mobile captures inspected, both production builds and
+Compose validation passed. The concurrent-load UI run had cold-navigation
+timeouts; the serial run passed without relaxed timeouts or added retries.
+All three CI jobs for slice 17 passed. Production unattended acceptance is not
+claimed.
+
+Remaining slices are protected traces/visual comparison (19), reviewed imports
+(20), hosted identity and tenant isolation (21), dashboard refresh (22), controlled
+held-out evaluation (23), and deployment/cutover acceptance (24). They are not
+implemented or approved by the tests above. Hosted configuration, human-labelled
+held-out outcomes and deployment evidence are still required for their release
+gates; the 80% executability and improved-detection gates remain unmeasured.
 
 Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
 records, initial/restoration/interaction action journals, zero-model legacy
