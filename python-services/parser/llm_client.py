@@ -8,6 +8,8 @@ from litellm import Router
 from litellm.router import RetryPolicy
 
 from utils.logger import log_info, log_warning
+from core.ai_accounting import accounted_completion
+from core.ai_service import AiError
 
 
 REQUEST_TIMEOUT_SECONDS = 90
@@ -276,7 +278,10 @@ async def budgeted_completion(messages: list[dict[str, str]], *, group: str | No
         raise ValueError(f"{provider.label} request exceeds the estimated per-request token limit.")
 
     try:
-        response = await router.acompletion(model=group, messages=messages, **options)
+        response = await accounted_completion(router, provider=provider, group=group,
+            model=model, messages=messages, options=options)
+    except AiError:
+        raise
     except Exception as error:
         if group.endswith(JUDGE_SUFFIX):
             raise RuntimeError(f"{provider.label} judge model ({model}) request failed: {error}") from error

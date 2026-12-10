@@ -9,6 +9,71 @@ The reviewed action, lifecycle, demo, AI, planning, session, job, and
 dashboard work is being reconciled with the current CLI/provider/judge
 implementation in new focused draft PRs.
 
+## Published delivery checkpoint
+
+As of 2026-12-09, slices 1-13 are implemented with the
+capability boundaries below. No PR has been merged by this integration work.
+Slices 14-24 below remain pending;
+the complete prototype has not been migrated or enabled in develop.
+
+| Slice | Draft PR | Base |
+| --- | --- | --- |
+| 1 | [#51](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/51) | develop |
+| 2 | [#52](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/52) | slice 1 |
+| 3 | [#53](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/53) | slice 2 |
+| 4 | [#54](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/54) | slice 3 |
+| 5 | [#55](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/55) | slice 4 |
+| 6 | [#56](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/56) | slice 5 |
+| 7 | [#57](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/57) | slice 6 |
+| 8 | [#58](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/58) | slice 7 |
+| 9 | [#59](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/59) | slice 8 |
+| 10 | [#60](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/60) | slice 9 |
+| 11 | [#61](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/61) | slice 10 |
+| 12 | [#62](https://github.com/fuseai-fellowship/In-Browser-QA-Agent/pull/62) | slice 11 |
+
+Slice 13 adds scoped, fenced conversation storage, immutable observation/edge
+records, initial/restoration/interaction action journals, zero-model legacy
+discovery, budgeted LLM drafts and optional advisory critique. Model stage and
+malformed-decision checkpoints survive provider pauses; uncertain browser actions
+require acknowledgment and are not replayed. Session/Explorer-half and daily AI
+reservations share one atomic transaction. The new operator API is opt-in.
+Draft trials, publication and conversation UI remain slice 14 work; this is not
+automatic functional testing or an unfamiliar-site accuracy claim. See
+[Page Agent sessions](page-agent-sessions.md) for migration and permission limits.
+
+Slice 12 CI passed all three jobs. Slice 13's first full local run after migration
+fixture updates passed 438 tests; focused branch/restoration, deadline, action
+budget, correction/provider pause, real-worker/Chromium/PostgreSQL and atomic
+session-budget checks also passed. A final cumulative run includes those added
+regressions. All 17 existing FastAPI dashboard/gateway tests and the default
+dashboard production build passed; Compose validation passed. No live provider
+request, production migration or external website probe was used.
+
+Current cumulative local verification at slice 11: 413 Python tests with real
+Chromium and isolated PostgreSQL 18, 17 FastAPI dashboard/gateway checks, 11
+existing dashboard save/delete checks, 7 API contract checks, 6 Express/server
+checks, and 25 demo browser checks passed. Both production builds and Compose
+configuration validation passed. Desktop/mobile captures were inspected.
+The opt-in FastAPI dashboard build and 20 additional native CLI/router regression
+checks also passed. Browser fixtures block third-party traffic and serialize
+dashboard files; legacy fixtures explicitly select the Express backend.
+Provider calls and dashboard API responses in UI tests were mocked. These
+results do not establish deployed-worker acceptance or unfamiliar-site accuracy.
+CI now installs Chromium before browser tests and checks stacked PR bases.
+
+Slices 9-11 add bounded unauthenticated passive observations, persisted partial
+evidence, a separately authorized exact-endpoint GET error probe, scoped
+one-rule passive rechecks, optional advisory review and text-only XLSX export.
+They do not implement arbitrary active probes, login testing, form submissions,
+full accessibility conformance, or general Page Agent discovery. Reviews never
+decide pass/fail or confirm business requirements. Old/query-sensitive evidence
+does not gain implicit recheck eligibility. See the
+[Site Analysis workspace guide](site-analysis-workspace.md) for setup and limits.
+
+The older [feature parity log](feature-parity-progress.md) is historical; its
+feature-branch numbers, baseline, and test counts are not this stack's status.
+Use this file and each new PR's verification section for the current delivery.
+
 ## Merge order
 
 1. Browser actions (`integration/01-browser-actions`), restoring #40.

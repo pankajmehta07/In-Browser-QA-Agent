@@ -31,6 +31,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { API_BASE_URL, apiRequest, jsonRequest } from "./api.js";
+import FastAPIWorkspace from "./FastAPIWorkspace.jsx";
 import "./styles.css";
 import "./workspace-theme.css";
 
@@ -642,4 +643,4 @@ function Toast({ message, tone }) {
   return <div className={`toast ${tone}`} role="status">{tone === "error" ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}{message}</div>;
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(import.meta.env.VITE_DASHBOARD_BACKEND === "fastapi" ? <FastAPIWorkspace /> : <App />);

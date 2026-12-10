@@ -14,16 +14,20 @@ from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from api.dashboard_dto import _result, approval_dto, metrics_dto, revision_dto, run_dto, suite_dto, test_dto
+from api.dashboard_dto import _result, approval_dto, metrics_dto, revision_dto, run_dto, suite_dto, test_dto, interrupted_execution_dto
 from api.routers.tests import RunSavedPlanRequest, RunSelectedSuiteRequest
 from api.run_screenshots import read_screenshot, ScreenshotConfigurationError, ScreenshotUnavailable
 from api.instruction_preview import preview_instruction
 from core.saved_suite import execute_selected_suite
+from core.ai_service import AiError
+from core.target_sessions import SessionError
 from core.saved_plan import (
     PlanPersistenceError, SavedPlanNotFound, _origin,
     execute_prepared_plan, prepare_saved_plan,
+    ExecutionPreflightError, PlanExecutionInterrupted,
 )
 from parser.test_plan import TestPlan
+from parser.workflow import rule_plan
 from parser.test_configuration import TestConfiguration
 from stores.db import get_pool
 from stores.approval_store import save_approval, list_approvals, delete_approval
@@ -46,6 +50,8 @@ class CompatibilityRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError:
                 return JSONResponse(status_code=422, content={"status": "failed", "errorMessage": "Invalid request. Check IDs, required fields, variant, reruns and optional plan."})
+            except (AiError, SessionError):
+                raise
             except HTTPException as exc:
                 return JSONResponse(status_code=exc.status_code, content={"status": "failed", "errorMessage": exc.detail})
             except Exception as exc:
@@ -87,6 +93,7 @@ class InstructionPreviewRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=10000)
     confirmPageRead: bool = Field(strict=True)
     allowAI: bool = Field(strict=True)
+    useSavedSession: bool = Field(default=False, strict=True)
 
     @field_validator("instruction")
     @classmethod
@@ -107,9 +114,9 @@ class InstructionPreviewRequest(BaseModel):
 async def instruction_preview(body: InstructionPreviewRequest):
     if os.getenv("ENABLE_INSTRUCTION_PREVIEW", "false").lower() != "true":
         raise HTTPException(status_code=403, detail="Instruction preview is disabled")
-    if not os.getenv("GROQ_API_KEY", "").strip():
+    if rule_plan(body.instruction) is None and not os.getenv("GROQ_API_KEY", "").strip():
         raise HTTPException(status_code=503, detail="AI planning provider is not configured")
-    return await preview_instruction(body.instruction)
+    return await preview_instruction(body.instruction, use_saved_session=body.useSavedSession)
 
 
 class DashboardApprovalRequest(BaseModel):
@@ -322,6 +329,8 @@ async def run_plan(test_id: UUID, body: RunSavedPlanRequest):
         prepared = await prepare_saved_plan(str(test_id), body.revision)
     except SavedPlanNotFound:
         return execution_error(404, "Saved test or revision not found", "not_started")
+    except ExecutionPreflightError as exc:
+        return execution_error(409, str(exc), "not_started")
     except ValueError:
         return execution_error(409, "Review the saved plan, placeholders, variant, rerun count and server target before execution", "not_started")
     except Exception:
@@ -329,11 +338,15 @@ async def run_plan(test_id: UUID, body: RunSavedPlanRequest):
     try:
         raw = await execute_prepared_plan(prepared, target)
         result = _result(raw)
-        if result.get("status") not in ("passed", "failed"):
+        if result.get("status") not in ("passed", "failed", "flaky"):
             raise ValueError("Invalid execution status")
         result.update(savedRunId=str(UUID(raw["saved_run_id"])),
                       executionState="completed", safeToRetry=False)
         return result
+    except ExecutionPreflightError as exc:
+        return execution_error(409, str(exc), "not_started")
+    except PlanExecutionInterrupted as exc:
+        return JSONResponse(status_code=503, content=interrupted_execution_dto(exc))
     except PlanPersistenceError:
         return execution_error(503, "Browser execution finished but its result could not be saved. Do not automatically rerun it.", "completed_unsaved")
     except Exception as exc:

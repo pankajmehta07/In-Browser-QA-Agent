@@ -18,6 +18,8 @@ The actual import writer and execution cutover remain separate work.
   and includes its changes in revision snapshots. See [test configuration](test-configuration.md).
 - `0004_control_plan_version.sql` allows version-two control plans while retaining
   version-one behavior. See [browser action parity](browser-action-parity.md).
+- `0005_ai_accounting.sql` adds durable application AI budgets, request accounting
+  and expiring validated responses. See [shared AI service](shared-ai-service.md).
 - `public.schema_migrations` records each version, filename, SHA-256 checksum and
   application time. Checksums normalize CRLF/LF for Windows/Linux checkouts.
 - Applied SQL files are immutable. Add a higher numbered migration for changes.

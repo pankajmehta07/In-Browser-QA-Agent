@@ -44,6 +44,11 @@ class AccessibilityNode:
     source: str                 # button | link | input | select
     href: str | None = None
     scope: ActionScope | None = None
+    input_type: str = ""
+    readonly: bool = False
+    options: list[dict] = field(default_factory=list)
+    minimum: str | None = None
+    maximum: str | None = None
 
 
 @dataclass
@@ -213,7 +218,15 @@ async def extract_accessibility_tree(
                             element_id: el.id || null,
                             visible:    isVisible(el),
                             focusable:  isFocusable(el),
-                            disabled:   el.disabled || false,
+                            disabled:   el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true',
+                            input_type: el.tagName === 'INPUT' ? el.type : '',
+                            readonly:   el.readOnly || false,
+                            options:    el.tagName === 'SELECT' ? Array.from(el.options).map(option => ({
+                                label: option.label, value: option.value,
+                                disabled: option.disabled || !!option.closest('optgroup[disabled]')
+                            })) : [],
+                            minimum: el.getAttribute('min'),
+                            maximum: el.getAttribute('max'),
                             aria:       getAriaAttributes(el),
                             href:       el.hasAttribute("href") ? el.href : null,
                             source,
@@ -231,21 +244,14 @@ async def extract_accessibility_tree(
                     ...extractNodes("select", "select"),
                 ];
 
-                // deduplicate by selector + role
-                const seen = new Set();
-                const uniqueNodes = nodes.filter(node => {
-                    const key = `${node.role}::${node.selector}::${node.name}::${node.href || ""}::${node.visible}::${JSON.stringify(node.scope)}`;
-                    if (seen.has(key)) return false;
-                    seen.add(key);
-                    return true;
-                });
+                // Preserve distinct controls; identical labels can be ambiguous.
                 const containers = [...context.querySelectorAll("dialog,[role=dialog],[role=alertdialog],form,[role=form]")]
                     .filter(isVisible)
                     .map(el => ({
                         role: el.getAttribute("role") || (el.tagName === "DIALOG" ? "dialog" : "form"),
                         name: el.getAttribute("aria-label") || resolveDescribedBy(el.getAttribute("aria-labelledby")) || "",
                     }));
-                return {nodes: uniqueNodes, containers};
+                return {nodes, containers};
             }
         """
         raw = await root.evaluate(script) if root is not None else await page.evaluate(script)
@@ -282,6 +288,11 @@ async def extract_accessibility_tree(
                 aria=aria,
                 source=r["source"],
                 href=r.get("href"),
+                input_type=r.get("input_type", ""),
+                readonly=r.get("readonly", False),
+                options=r.get("options", []),
+                minimum=r.get("minimum"),
+                maximum=r.get("maximum"),
             ))
 
         # ── compute summary ───────────────────────────────────────────────

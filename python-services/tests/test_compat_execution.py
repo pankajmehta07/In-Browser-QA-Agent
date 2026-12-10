@@ -52,6 +52,35 @@ class CompatibilityExecutionTests(TestCase):
         self.assertEqual(response.json()["executionState"], "not_started")
         self.execute.assert_not_awaited()
 
+    def test_mixed_repeat_result_is_returned_as_flaky_with_bindings(self):
+        self.execute.return_value = {"status": "flaky", "flaky": True, "run_count": 2, "saved_run_id": RUN,
+            "steps": [], "execution_bindings": {"project_name": "Rudra"},
+            "test_status": "failed", "cleanup_status": "passed", "cleanup_error": None,
+            "runs": [{"status": "failed", "steps": []}, {"status": "passed", "steps": []}]}
+        response = self.client.post(self.path, json=self.body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "flaky")
+        self.assertEqual(response.json()["runCount"], 2)
+        self.assertEqual(response.json()["executionBindings"], {"project_name": "Rudra"})
+        self.assertEqual(response.json()["cleanupStatus"], "passed")
+
+    def test_typed_execution_preflight_error_is_not_reported_as_started(self):
+        from core.plan_lifecycle import ExecutionPreflightError
+        self.execute.side_effect = ExecutionPreflightError("Saved session integration is required")
+        response = self.client.post(self.path, json=self.body)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["executionState"], "not_started")
+
+    def test_repeat_interruption_exposes_completed_results_without_claiming_a_pass(self):
+        from core.saved_plan import PlanExecutionInterrupted
+        self.execute.side_effect = PlanExecutionInterrupted([{"status": "passed", "steps": [], "runNumber": 1}], 3)
+        response = self.client.post(self.path, json=self.body)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["executionState"], "unknown")
+        self.assertFalse(response.json()["outcomePersisted"])
+        self.assertEqual(response.json()["completedRuns"][0]["status"], "passed")
+        self.assertFalse(response.json()["safeToRetry"])
+
     def test_invalid_server_target_is_rejected_before_preparing_or_executing(self):
         with patch.dict(os.environ, {"TARGET_APP_URL": "file:///private"}):
             response = self.client.post(self.path, json=self.body)

@@ -7,7 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from core.saved_plan import execute_saved_plan, PlanPersistenceError, SavedPlanNotFound
+from core.saved_plan import execute_saved_plan, PlanPersistenceError, SavedPlanNotFound, PlanExecutionInterrupted, ExecutionPreflightError
+from api.dashboard_dto import interrupted_execution_dto
 from core.saved_suite import SelectedSuite, execute_selected_suite
 from parser.test_plan import TestPlan
 from parser.test_configuration import TestConfiguration
@@ -162,6 +163,10 @@ async def run_saved_plan(test_id: UUID, body: RunSavedPlanRequest):
         return await execute_saved_plan(str(test_id), body.revision, target)
     except SavedPlanNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PlanExecutionInterrupted as exc:
+        return JSONResponse(status_code=503, content=interrupted_execution_dto(exc))
+    except ExecutionPreflightError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         # Pydantic errors may echo stored values, so return only a safe instruction.
         raise HTTPException(status_code=409, detail="Review the saved plan, placeholders, variant and rerun count before execution") from exc

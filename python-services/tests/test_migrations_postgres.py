@@ -15,7 +15,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
-from stores.migrations import migrate
+from stores.migrations import migrate, load_migrations
 
 
 def setUpModule():
@@ -53,7 +53,7 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
         return (await cursor.fetchone())[0]
 
     async def test_status_does_not_create_ledger_or_tables(self):
-        self.assertEqual([item.version for item in await migrate(self.connection)], [1, 2, 3, 4])
+        self.assertEqual([item.version for item in await migrate(self.connection)], [item.version for item in load_migrations()])
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.schema_migrations')"))
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.tests')"))
 
@@ -62,7 +62,7 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
         await self.connection.execute("INSERT INTO tests (name, instruction) VALUES ('Keep me', '[]')")
         self.assertEqual(await migrate(self.connection, apply=True), [])
         self.assertEqual(await self.scalar("SELECT name FROM tests"), "Keep me")
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 4)
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), len(load_migrations()))
 
     async def test_adopts_legacy_schema_and_preserves_history_on_delete(self):
         baseline = Path(__file__).resolve().parents[1] / "migrations" / "0001_initial.sql"
@@ -84,11 +84,12 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             target = Path(directory)
             for source in DEFAULT_DIRECTORY.glob("*.sql"):
                 (target / source.name).write_text(source.read_text(), encoding="utf-8")
-            (target / "0005_broken.sql").write_text("CREATE TABLE must_rollback (id INT); SELECT 1/0;", encoding="utf-8")
+            next_version = max(item.version for item in load_migrations()) + 1
+            (target / f"{next_version:04d}_broken.sql").write_text("CREATE TABLE must_rollback (id INT); SELECT 1/0;", encoding="utf-8")
             with self.assertRaises(psycopg.errors.DivisionByZero):
                 await migrate(self.connection, target, apply=True)
         self.assertIsNone(await self.scalar("SELECT to_regclass('public.must_rollback')"))
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 4)
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), len(load_migrations()))
 
     async def test_checksum_conflict_prevents_further_changes(self):
         await migrate(self.connection, apply=True)
@@ -101,14 +102,15 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             make_conninfo(os.environ["MIGRATION_TEST_ADMIN_DSN"], dbname=self.database), autocommit=True
         ) as other:
             changes = await asyncio.gather(migrate(self.connection, apply=True), migrate(other, apply=True))
-        self.assertEqual(sorted(len(items) for items in changes), [0, 4])
-        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), 4)
+        self.assertEqual(sorted(len(items) for items in changes), [0, len(load_migrations())])
+        self.assertEqual(await self.scalar("SELECT COUNT(*) FROM schema_migrations"), len(load_migrations()))
 
     async def test_fresh_init_and_migrations_are_compatible(self):
         fresh = Path(__file__).resolve().parents[2] / "db" / "init.sql"
         await self.connection.execute(fresh.read_text(encoding="utf-8"))
         await self.connection.execute("INSERT INTO tests (name, instruction) VALUES ('Fresh', 'Click Login')")
         self.assertEqual(await self.scalar("SELECT revision FROM test_revisions"), 1)
+        self.assertIsNotNone(await self.scalar("SELECT to_regclass('public.ai_requests')"))
         await migrate(self.connection, apply=True)
         self.assertEqual(await self.scalar("SELECT COUNT(*) FROM test_revisions"), 1)
 
@@ -206,6 +208,37 @@ class PostgresMigrationTests(unittest.IsolatedAsyncioTestCase):
             history = await store.list_test_revisions(str(saved["id"]))
         self.assertEqual(history[-1]["snapshot"]["plan"]["schema_version"], 1)
         self.assertEqual(history[0]["snapshot"]["plan"]["steps"][0]["action"], "select")
+
+    async def test_repeated_plan_persists_one_flaky_aggregate_with_pinned_bindings(self):
+        from types import SimpleNamespace
+        from core.saved_plan import execute_saved_plan
+        from stores import run_store
+        from api.dashboard_dto import run_dto
+        plan = {"schema_version": 2, "steps": [
+            {"action": "type", "target": "Name", "value": "{{project_name}}"}]}
+        outcomes = [{"status": status, "steps": [], "phases": {}, "duration_ms": 1}
+                    for status in ("passed", "failed", "passed")]
+        async with self.version_store() as store:
+            saved = await store.save_test({"name": "Repeated", "instruction": "Use custom name", "reruns": 3,
+                "plan": plan, "configuration": {"variables": {"project_name": "Rudra"}}})
+            with patch("stores.run_store.get_pool", new_callable=AsyncMock, return_value=await store.get_pool()), \
+                 patch("core.saved_plan.launch_browser", new_callable=AsyncMock,
+                       side_effect=lambda **kwargs: SimpleNamespace(page=SimpleNamespace(url="http://127.0.0.1:5173/"))), \
+                 patch("core.saved_plan.navigate_to", new_callable=AsyncMock, return_value=True), \
+                 patch("core.saved_plan.close_browser", new_callable=AsyncMock), \
+                 patch("core.saved_plan.execute_plan", new_callable=AsyncMock, side_effect=outcomes):
+                report = await execute_saved_plan(str(saved["id"]), 1, "http://127.0.0.1:5173/")
+                stored = await run_store.get_run_by_id(report["saved_run_id"])
+                metrics = await run_store.get_execution_metrics()
+            self.assertEqual(stored["status"], "flaky")
+            self.assertEqual(stored["run_count"], 3)
+            self.assertTrue(stored["flaky"])
+            self.assertEqual(len(stored["result_json"]["runs"]), 3)
+            self.assertEqual(stored["result_json"]["definition_snapshot"]["configuration"]["variables"], {"project_name": "Rudra"})
+            self.assertEqual(run_dto(stored)["result"]["executionBindings"], {"project_name": "Rudra"})
+            self.assertEqual(metrics["total_runs"], 1)
+            self.assertEqual(metrics["flaky_runs"], 1)
+            self.assertEqual(len(await store.list_test_revisions(str(saved["id"]))), 1)
 
     async def test_simultaneous_edit_rejects_stale_writer(self):
         async with self.version_store() as store:

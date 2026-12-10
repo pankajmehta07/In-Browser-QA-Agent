@@ -99,3 +99,9 @@ test("network failures preserve legacy message and never replay a POST", async t
   assert.match(outcome.message, /QA service is unavailable/);
   assert.equal(calls, 1);
 });
+
+test("FastAPI safe detail and authentication errors remain actionable", async t => {
+  const { outcome, calls } = await request(t, { status: 401, body: { detail: "Operator authentication required" } });
+  assert.equal(outcome.message, "Operator authentication required");
+  assert.equal(calls, 1);
+});
