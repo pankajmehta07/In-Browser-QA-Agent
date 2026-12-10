@@ -1,5 +1,6 @@
 import os
 import psycopg
+from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 from utils.logger import log_info, log_success, log_error
 
@@ -7,13 +8,16 @@ _pool: AsyncConnectionPool | None = None
 
 
 def _build_conninfo() -> str:
-    return (
-        f"host={os.environ.get('DB_HOST', 'localhost')} "
-        f"port={os.environ.get('DB_PORT', '5432')} "
-        f"dbname={os.environ.get('DB_NAME', 'qa_agent')} "
-        f"user={os.environ.get('DB_USER', 'qa_user')} "
-        f"password={os.environ.get('DB_PASSWORD', '')} "
-    )
+    options = {
+        'host': os.environ.get('DB_HOST', 'localhost'),
+        'port': os.environ.get('DB_PORT', '5432'),
+        'dbname': os.environ.get('DB_NAME', 'qa_agent'),
+        'user': os.environ.get('DB_USER', 'qa_user'),
+        'password': os.environ.get('DB_PASSWORD', ''),
+    }
+    for name, key in (('DB_SSLMODE', 'sslmode'), ('DB_SSLROOTCERT', 'sslrootcert')):
+        if os.environ.get(name): options[key] = os.environ[name]
+    return make_conninfo(**options)
 
 
 async def get_pool() -> AsyncConnectionPool:
