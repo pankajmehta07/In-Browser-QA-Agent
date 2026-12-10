@@ -113,6 +113,8 @@ def _result(value, *, depth=0):
     }))
     if "fixtures" in value:
         result["fixtures"] = deepcopy(value["fixtures"])
+    if isinstance(value.get('artifacts'), dict):
+        result['artifacts'] = {kind: bool(value['artifacts'].get(kind)) for kind in ('trace', 'final')}
     if "failure_evidence" in value:
         result["failureEvidence"] = [
             {"phase": item["phase"], "phaseStep": item["phase_step"],

@@ -50,7 +50,9 @@ async function workspace(t, overrides = {}) {
     }
     if (path === `/schedules/${jobId}/cancel`) { state.schedules[0].enabled = false; return json(state.schedules[0]); }
     if (path === "/compat/metrics") return json({ totalRuns: 58, passRate: 90, healedRuns: 2, savedTests: state.tests.length });
-    if (path === "/compat/runs") return json([]);
+    if (path === '/artifacts/compare') return json({ changedPixels: 10, totalPixels: 100, changedRatio: 0.1 });
+    if (path === `/compat/runs/${jobId}`) return json(state.runs[0]);
+    if (path === "/compat/runs") return json(state.runs || []);
     if (path === "/jobs" && method === "GET") return json(state.job ? [state.job] : []);
     if (path === "/jobs" && method === "POST") {
       state.job = { id: jobId, kind: request.postDataJSON().kind, status: "queued", checkpoint: {} };
@@ -126,6 +128,18 @@ test("FastAPI mode loads all-time metrics and edits pinned definitions without l
   assert.equal(write.body.expectedRevision, 3);
   assert.deepEqual(write.body.configuration.source_metadata, { origin: "review" });
   assert.deepEqual(write.body.plan, plan);
+});
+
+test('private artifacts compare selected run IDs without publishing a baseline or executing tests', async t => {
+  const { page, state } = await workspace(t, { runs: [{ id: jobId, savedAt: '2026-12-10T00:00:00Z', status: 'passed', result: { testRevision: 3, artifacts: { trace: true, final: true }, steps: [] } }] });
+  await page.getByRole('button', { name: 'Run History', exact: true }).click();
+  await page.getByRole('button', { name: /passed.*Revision 3/ }).click();
+  await expect(page.getByRole('link', { name: 'Download trace' })).toHaveAttribute('href', `/api/artifacts/${jobId}/trace`);
+  await page.getByLabel('Reference run ID', { exact: true }).fill(id);
+  await page.getByRole('button', { name: 'Compare selected runs', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('not a confirmed application bug');
+  assert.deepEqual(state.writes.map(write => write.path), ['/artifacts/compare']);
+  assert.equal(state.writes[0].body.baselineRunId, id);
 });
 
 test("duplicate retains lifecycle and configuration; filtered bulk delete reports failures", async t => {

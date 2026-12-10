@@ -22,7 +22,7 @@ export function fastapiGateway({ target, token = "" }) {
           || (request.headers.origin && request.headers.origin !== host.origin)
           || (request.headers["sec-fetch-site"] && !["same-origin", "none"].includes(request.headers["sec-fetch-site"]))) return fail(403, "Local same-origin requests only.");
       const path = request.url.slice(4);
-      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|schedules|site-analysis|page-agent|voice\/(configuration|transcribe)|sessions\/status)(\/|\?|$)/.test(path)
+      if (!/^\/(compat\/(health|tests|runs|metrics|approvals)|jobs|schedules|artifacts|site-analysis|page-agent|voice\/(configuration|transcribe)|sessions\/status)(\/|\?|$)/.test(path)
           || /%|\\|\.\./.test(path.split("?")[0])) return fail(404, "Unknown workspace endpoint.");
       if (!["GET", "POST", "PUT", "DELETE"].includes(request.method)) return fail(405, "Unsupported workspace method.");
       const voiceUpload = path === '/voice/transcribe' && request.method === 'POST';
@@ -43,6 +43,7 @@ export function fastapiGateway({ target, token = "" }) {
         const outputHeaders = { "Content-Type": remote.headers["content-type"] || "application/octet-stream",
           "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
         if (/^attachment; filename="site-analysis-[a-f0-9-]{36}\.xlsx"$/i.test(remote.headers["content-disposition"] || "")) outputHeaders["Content-Disposition"] = remote.headers["content-disposition"];
+        if (/^attachment; filename="run-[a-f0-9-]{36}\.zip"$/i.test(remote.headers['content-disposition'] || '')) outputHeaders['Content-Disposition'] = remote.headers['content-disposition'];
         response.writeHead(remote.statusCode, outputHeaders);
         remote.pipe(response);
       });
