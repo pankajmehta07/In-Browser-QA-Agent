@@ -109,6 +109,28 @@ class AiStorePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.scalar('SELECT count(*) FROM ai_requests'), 0)
         self.assertEqual(await self.scalar('SELECT count(*) FROM ai_daily_usage'), 0)
 
+    async def test_refinement_uses_original_allowance_even_after_discovery_deadline(self):
+        from psycopg.types.json import Jsonb
+        source, _ = await self.session_budget()
+        child, owner = uuid.uuid4(), uuid.uuid4()
+        await self.connection.execute('UPDATE background_jobs SET status=\'completed\',owner_token=NULL WHERE id=%s', (source,))
+        await self.connection.execute("UPDATE agent_sessions SET expires_at=NOW()-INTERVAL '1 second' WHERE id=%s", (source,))
+        await self.connection.execute('''INSERT INTO background_jobs(id,scope,idempotency_key,request_hash,kind,payload,
+            status,owner_token,lease_until) VALUES (%s,'service','refinement-budget',%s,'page_agent','{}','running',%s,NOW()+INTERVAL '60 seconds')''',
+            (child, 'b' * 64, owner))
+        await self.connection.execute('''INSERT INTO agent_sessions(scope,id,data,token_limit,expires_at)
+            VALUES ('service',%s,%s,1000,NOW()+INTERVAL '300 seconds')''',
+            (child, Jsonb({'refineOf': {'sessionId': str(source)}})))
+        token = agent_request.set(('service', child, owner, 'plan', str(source)))
+        try:
+            request = await self.store.reserve('service', 'workflow', 'model', 800, 10000)
+            with self.assertRaises(AiBudgetError): await self.store.reserve('service', 'workflow', 'model', 300, 10000)
+            await self.store.settle(request, status='succeeded', input_tokens=10, output_tokens=20, charged_tokens=30, estimated=False)
+        finally: agent_request.reset(token)
+        self.assertEqual(await self.scalar('SELECT budget_tokens FROM agent_sessions WHERE id=%s', (source,)), 30)
+        self.assertEqual(await self.scalar('SELECT budget_tokens FROM agent_sessions WHERE id=%s', (child,)), 0)
+        self.assertEqual(await self.scalar('SELECT budget_tokens FROM ai_daily_usage'), 30)
+
     async def test_settlement_is_idempotent_and_releases_unused_reservation_once(self):
         identity = await self.store.reserve("service", "workflow", "model", 60, 100)
         async def settle():

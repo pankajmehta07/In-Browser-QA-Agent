@@ -156,7 +156,7 @@ class JobStorePostgresTests(unittest.IsolatedAsyncioTestCase):
             await self.store.resume(row["id"], skip_uncertain=False)
 
     async def test_storage_failure_has_safe_diagnostics_without_sql_or_payload(self):
-        await self.query("DROP TABLE agent_publications, agent_ai_reservations, agent_transitions, agent_observations, agent_sessions, site_scans, background_jobs")
+        await self.query("DROP TABLE agent_messages, agent_publications, agent_ai_reservations, agent_transitions, agent_observations, agent_sessions, site_scans, background_jobs")
         with self.assertRaises(JobStorageError) as error:
             await self.store.find_key("private-request-value")
         self.assertNotIn("SELECT", str(error.exception))

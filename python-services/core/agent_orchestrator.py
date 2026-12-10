@@ -110,7 +110,9 @@ class Orchestrator:
         if self.service is None:
             self.service = get_ai_service()
             self.service.settings = replace(self.service.settings, max_request_bytes=18000)
-        token = agent_request.set((self.store.settings.scope, self.job['id'], self.job['owner_token'], role))
+        context = (self.store.settings.scope, self.job['id'], self.job['owner_token'], role)
+        if getattr(self, 'budget_source', None): context = (*context, self.budget_source)
+        token = agent_request.set(context)
         try:
             result = await self.service.generate('workflow' if role == 'plan' else 'parse',
                 {'format': 'agent-prompts-v1', 'session': str(self.job['id']), 'goal': self.data['goal'],
@@ -263,6 +265,9 @@ class Orchestrator:
         if self.data.get('operation') == 'adaptive':
             from core.adaptive_runtime import run_adaptive
             return await run_adaptive(self)
+        if self.data.get('operation') == 'refinement':
+            from core.agent_refinement import run_refinement
+            return await run_refinement(self)
         try:
             remaining = self.row['expires_at'].timestamp() - datetime.now(timezone.utc).timestamp()
             if remaining <= 0: raise ExplorationLimit('time_limit')

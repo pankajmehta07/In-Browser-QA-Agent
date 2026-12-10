@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, Play, Plus, RefreshCw, Save, Square } from 'lucide-react';
+import { Check, MessageSquare, Pencil, Play, Plus, RefreshCw, Save, Square } from 'lucide-react';
 import { apiRequest, jsonRequest } from './api.js';
 import './page-agent.css';
 
@@ -33,12 +33,16 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
   const [goal, setGoal] = useState(''), [mode, setMode] = useState('legacy'), [critic, setCritic] = useState(false);
   const [identity, setIdentity] = useState(() => readMemory('browserqa.agent.session'));
   const [trialId, setTrialId] = useState(() => readMemory('browserqa.agent.trial'));
+  const [refineId, setRefineId] = useState(() => readMemory('browserqa.agent.refinement'));
+  const [feedback, setFeedback] = useState(''), [allowRefine, setAllowRefine] = useState(false);
+  const [changeGoal, setChangeGoal] = useState(false), [nextGoal, setNextGoal] = useState(''), [messages, setMessages] = useState([]);
   const [trials, setTrials] = useState([]), [consent, setConsent] = useState(null), [editText, setEditText] = useState('');
   const [adaptiveTrial, setAdaptiveTrial] = useState(false), [scopeText, setScopeText] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const working = useRef(false), source = useTrackedSession(identity), trial = useTrackedSession(trialId);
-  const row = source.row, running = active(row) || active(trial.row);
+  const working = useRef(false), appliedRefinement = useRef(''), source = useTrackedSession(identity), trial = useTrackedSession(trialId), refinement = useTrackedSession(refineId);
+  const row = source.row, running = active(row) || active(trial.row) || active(refinement.row);
   const belongs = trial.row?.trialOf?.sessionId === identity;
+  const feedbackBelongs = refinement.row?.refineOf?.sessionId === identity;
 
   async function perform(action) {
     if (working.current) return;
@@ -67,6 +71,18 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       .then(values => { if (!disposed) setTrials(values); }).catch(failure => { if (!disposed) setError(failure.message); });
     return () => { disposed = true; };
   }, [identity, row?.jobStatus, trial.row?.jobStatus]);
+  useEffect(() => {
+    if (feedbackBelongs && refinement.row.stage === 'applied' && appliedRefinement.current !== refineId) {
+      appliedRefinement.current = refineId; source.reconnect();
+    }
+  }, [feedbackBelongs, refinement.row?.stage, refineId]);
+  useEffect(() => {
+    let disposed = false;
+    setMessages([]);
+    if (identity && row) apiRequest(`/page-agent/${identity}/messages`).then(values => { if (!disposed) setMessages(values); })
+      .catch(failure => { if (!disposed) setError(failure.message); });
+    return () => { disposed = true; };
+  }, [identity, row?.revision, refinement.row?.stage]);
 
   function select(value) {
     setIdentity(value); remember('browserqa.agent.session', value); setError(''); setNotice('');
@@ -80,6 +96,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
   }
   function caseAction(kind, entry) {
     setError('');
+    setFeedback(''); setAllowRefine(false); setChangeGoal(false); setNextGoal(row.goal);
     setAdaptiveTrial(false);
     setScopeText(JSON.stringify({ version: 1, profile: 'browse', navigationOrigins: [new URL(row.target).origin],
       apiOrigins: [], readPosts: [], writes: [], useSavedSession: false }, null, 2));
@@ -96,6 +113,15 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
     }
     const path = `/page-agent/${consent.id}/cases/${encodeURIComponent(consent.caseId)}`;
     const body = { confirm: true, expectedRevision: consent.revision };
+    if (consent.kind === 'refine') {
+      if (!allowRefine || !feedback.trim()) throw new Error('Enter feedback and confirm AI refinement.');
+      const options = jsonRequest('POST', { ...body, message: feedback.trim(), allowAI: true,
+        ...(changeGoal ? { goal: nextGoal.trim(), confirmGoalChange: true } : {}) });
+      options.headers['Idempotency-Key'] = consent.key;
+      const child = await apiRequest(path + '/refine', options);
+      setRefineId(child.id); remember('browserqa.agent.refinement', child.id); refinement.setRow(child);
+      setConsent(null); setNotice('Feedback queued against the selected draft. No browser execution was requested.'); return;
+    }
     if (consent.kind === 'edit') {
       let draft;
       try { draft = JSON.parse(editText); } catch { throw new Error('Draft definition must be valid JSON. Your changes are retained.'); }
@@ -137,7 +163,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       <aside className="agent-conversations" aria-label="Conversations">
         <h2>Conversations</h2>
         <button className="secondary-button" onClick={() => select('')} disabled={busy}><Plus size={16} />New conversation</button>
-        <ul>{sessions.filter(item => !['trial', 'adaptive'].includes(item.operation)).map(item => <li key={item.id}>
+        <ul>{sessions.filter(item => !['trial', 'adaptive', 'refinement'].includes(item.operation)).map(item => <li key={item.id}>
           <button aria-pressed={identity === item.id} className="agent-conversation secondary-button" onClick={() => select(item.id)}><strong>{item.goal}</strong><span>{readable(item.jobStatus)} / {item.caseCount} drafts</span></button>
         </li>)}</ul>
         {!sessions.length && <p>No saved conversations.</p>}
@@ -163,6 +189,15 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
             {!!row.questions?.length && <ul>{row.questions.map((text, index) => <li key={index}>{text}</li>)}</ul>}
             <details><summary>Observation diagnostics ({row.states?.length || 0})</summary><ul>{row.states?.map(state => <li key={state.id}><strong>{state.title || state.url}</strong><pre>{JSON.stringify(state.metadata, null, 2)}</pre></li>)}</ul><pre>{JSON.stringify(row.evidenceDiagnostics || [], null, 2)}</pre></details>
             <details><summary>Activity and model usage</summary><ol>{row.events?.map((event, index) => <li key={index}>{readable(event.code)} / {event.stage}</li>)}</ol><pre>{JSON.stringify(row.usage, null, 2)}</pre></details>
+            {!!messages.length && <section aria-label="Conversation feedback"><h3>Feedback</h3><ol>{messages.map((message, index) => <li key={index}><strong>{message.role === 'user' ? 'You' : 'Agent'}</strong><p>{message.content}</p></li>)}</ol></section>}
+            {feedbackBelongs && <section aria-label="Draft refinement"><h3>Draft refinement</h3><p>{readable(refinement.row.jobStatus)} / {readable(refinement.row.reason)}</p>
+              {refinement.error && <p role="alert">{refinement.error}</p>}
+              {refinement.row.refinement?.summary && <p>{refinement.row.refinement.summary}</p>}
+              {active(refinement.row) && <button className="secondary-button" disabled={busy} onClick={() => perform(() => stop(refinement.row, refinement))}><Square size={16} />Stop refinement</button>}
+              {!active(refinement.row) && refinement.row.status === 'partial' && <button className="secondary-button" disabled={busy} onClick={() => perform(async () => {
+                await apiRequest(`/page-agent/${refineId}/resume`, jsonRequest('POST', { confirm: true, acknowledgeUncertain: false })); refinement.reconnect();
+              })}><RefreshCw size={16} />Continue refinement</button>}
+            </section>}
           </section>
           <section className="agent-drafts" aria-label="Draft tests"><h2>Draft tests <span>{row.cases?.length || 0}</span></h2>
             {!row.cases?.length && <p>No grounded drafts are available yet.</p>}
@@ -175,6 +210,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
               <div className="agent-draft-actions">
                 <button disabled={busy || running} onClick={() => caseAction('trial', entry)}><Play size={16} />Run draft</button>
                 <button className="secondary-button agent-icon" aria-label={`Edit ${entry.draft.name}`} title="Edit draft" disabled={busy || running} onClick={() => caseAction('edit', entry)}><Pencil size={17} /></button>
+                <button className="secondary-button agent-icon" aria-label={`Refine ${entry.draft.name}`} title="Refine draft" disabled={busy || running} onClick={() => caseAction('refine', entry)}><MessageSquare size={17} /></button>
                 <button className="secondary-button agent-icon" aria-label={`Save ${entry.draft.name} to Test Library`} title="Save to Test Library" disabled={busy || running} onClick={() => caseAction('publish', entry)}><Save size={17} /></button>
               </div>
               <details><summary>Steps and review</summary><pre>{JSON.stringify(entry.draft, null, 2)}</pre>
@@ -196,7 +232,7 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
         </>}
       </div>
     </div>
-    {consent && <Dialog title={consent.kind === 'create' ? 'Authorize discovery' : consent.kind === 'trial' ? 'Run unsaved draft' : consent.kind === 'publish' ? 'Save reviewed test' : consent.kind === 'resume' ? 'Review uncertain action' : 'Edit draft'}
+    {consent && <Dialog title={consent.kind === 'create' ? 'Authorize discovery' : consent.kind === 'trial' ? 'Run unsaved draft' : consent.kind === 'publish' ? 'Save reviewed test' : consent.kind === 'resume' ? 'Review uncertain action' : consent.kind === 'refine' ? 'Refine draft' : 'Edit draft'}
       busy={busy} onCancel={() => { setConsent(null); setError(''); }} onConfirm={() => perform(consent.kind === 'resume' ? resume : confirm)}>
       {consent.kind === 'create' && <><p>{consent.target}</p><p>Anonymous, same-origin read-only inspection. No credentials, submissions or external writes.</p>{consent.body.allowAI && <p>Redacted DOM evidence and your goal will be sent to the configured AI provider within the existing token limits.</p>}</>}
       {consent.kind === 'trial' && <><p>{consent.name}</p><p>No Test Library entry is created. Unconfirmed outcomes do not establish application bugs.</p>
@@ -207,6 +243,13 @@ export default function PageAgentPanel({ Dialog, onPublished }) {
       {consent.kind === 'publish' && <><p>{consent.name}</p><p>Confirm the expected outcome and exact steps. Publication creates a reviewed Test Library definition; it does not execute it. Unsupported or ambiguous targets remain blocked.</p></>}
       {consent.kind === 'resume' && <p>The previous browser action has an uncertain outcome. Confirm you have inspected the website state. That action will not be automatically replayed.</p>}
       {consent.kind === 'edit' && <label className="agent-edit-label">Draft definition<textarea className="agent-json" value={editText} onChange={event => setEditText(event.target.value)} spellCheck={false} /></label>}
+      {consent.kind === 'refine' && <div className="fast-fields"><p>{consent.name}</p>
+        <label>Changes requested<textarea maxLength={2000} value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
+        <label className="fast-checkbox"><input type="checkbox" checked={allowRefine} onChange={event => setAllowRefine(event.target.checked)} />Allow AI refinement</label>
+        <p>Use this conversation's saved evidence and remaining token allowance. Published tests and authorization stay unchanged. No browser test will run.</p>
+        <label className="fast-checkbox"><input type="checkbox" checked={changeGoal} onChange={event => setChangeGoal(event.target.checked)} />Change conversation goal</label>
+        {changeGoal && <label>New conversation goal<textarea maxLength={2000} value={nextGoal} onChange={event => setNextGoal(event.target.value)} /></label>}
+      </div>}
       {error && <p role="alert" className="error-banner">{error}</p>}
     </Dialog>}
   </section>;

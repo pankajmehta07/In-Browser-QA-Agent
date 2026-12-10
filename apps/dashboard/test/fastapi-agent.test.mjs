@@ -9,6 +9,7 @@ import { blockForeignRequests } from './browser-fixture.mjs';
 let server, browser, url;
 const id = '33333333-3333-4333-8333-333333333333';
 const trialId = '44444444-4444-4444-8444-444444444444';
+const refinementId = '55555555-5555-4555-8555-555555555555';
 before(async () => {
   server = await createServer({ configFile: false, root: fileURLToPath(new URL('../', import.meta.url)),
     define: { 'import.meta.env.VITE_DASHBOARD_BACKEND': JSON.stringify('fastapi') }, logLevel: 'silent',
@@ -44,6 +45,14 @@ async function setup(t, viewport = { width: 1440, height: 1050 }) {
     if (path === '/page-agent' && request.method() === 'POST') return reply({ ...state.row, jobStatus: 'queued' });
     if (path === '/page-agent') return reply([{ ...state.row, caseCount: 1 }]);
     if (path.endsWith('/trials')) return reply(state.child ? [state.child] : []);
+    if (path.endsWith('/messages')) return reply(state.messages || []);
+    if (path.endsWith('/refine')) {
+      state.row.cases[0].draft.name = 'Focused search assertions'; state.row.revision += 1;
+      state.messages = [{ role: 'user', content: request.postDataJSON().message }, { role: 'assistant', content: 'Focused the search assertions.' }];
+      state.refinement = { ...state.row, id: refinementId, operation: 'refinement', stage: 'applied',
+        refineOf: { sessionId: id, caseId: 'case-one' }, refinement: { summary: 'Focused the search assertions.' } };
+      return reply(state.refinement);
+    }
     if (path.endsWith('/trial') || path.endsWith('/adaptive')) { state.child = { ...state.row, id: trialId, operation: 'trial', stage: 'trial',
       trialOf: { sessionId: id, caseId: 'case-one', revision: 3 }, trialResult: { classification: 'experimental', status: 'passed',
       steps: [{ phase: 'assertions', action: 'check_visible', target: 'Result', status: 'passed', actual: 'Observed predicate satisfied.' }] } }; return reply(state.child); }
@@ -53,6 +62,7 @@ async function setup(t, viewport = { width: 1440, height: 1050 }) {
       state.row.cases[0].draft = request.postDataJSON().draft; state.row.revision += 1; return reply(state.row);
     }
     if (path === '/page-agent/' + trialId) return reply(state.child);
+    if (path === '/page-agent/' + refinementId) return reply(state.refinement);
     if (path === '/page-agent/' + id) return reply(state.row);
     return route.fulfill({ status: 404, body: '{}' });
   });
@@ -130,6 +140,24 @@ test('state-aware trial requires an explicit origin and request scope', async t 
   assert.ok(state.writes[0].path.endsWith('/adaptive'));
   assert.equal(state.writes[0].body.authorization.profile, 'browse');
   assert.deepEqual(state.writes[0].body.authorization.writes, []);
+});
+
+test('conversation feedback refines a selected draft without execution or regeneration on reload', async t => {
+  const { page, state } = await setup(t); await select(page);
+  await page.getByRole('button', { name: 'Refine Search catalog results', exact: true }).click();
+  await page.getByLabel('Changes requested', { exact: true }).fill('Focus on search result assertions.');
+  assert.equal(state.writes.length, 0);
+  await page.getByLabel('Allow AI refinement', { exact: true }).check();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Focused search assertions', exact: true })).toBeVisible();
+  assert.equal(state.writes[0].body.message, 'Focus on search result assertions.');
+  assert.equal(state.writes[0].body.expectedRevision, 3);
+  assert.equal(state.writes[0].body.allowAI, true);
+  assert.equal(state.writes[0].body.goal, undefined);
+  assert.equal(state.writes.length, 1);
+  await page.reload(); await page.getByRole('button', { name: 'Page Agent', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Focused search assertions', exact: true })).toBeVisible();
+  assert.equal(state.writes.length, 1);
 });
 
 test('publication is separately confirmed and never executes the saved test', async t => {
