@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-22 have implementations with the
+As of 2026-12-10, slices 1-23 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 23-24 below remain pending;
+Slice 24 implementation and external acceptance remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -95,11 +95,17 @@ only. Thirty dashboard/gateway tests passed in the serial run, with desktop/mobi
 captures inspected. The concurrent-load run had a cold-navigation timeout, not
 masked by longer timeouts. See [workspace refresh](dashboard-refresh.md).
 
-Remaining slices are controlled
-held-out evaluation (23), and deployment/cutover acceptance (24). They are not
-implemented or approved by the tests above. Hosted configuration, human-labelled
-held-out outcomes and deployment evidence are still required for their release
-gates; the 80% executability and improved-detection gates remain unmeasured.
+Slice 23 provides frozen controlled fixtures/runtime hashes, a 216-trial equal-
+budget matrix, zero-model inventory/restoration smoke, explicitly opted-in live
+drafting/collection and a human-labelled evaluation reporter. Four report tests
+and the eight-app real-browser smoke passed. These are synthetic foundation
+checks, not live model accuracy or human-labelled acceptance. See
+[controlled evaluation](controlled-evaluation.md).
+
+Deployment/cutover implementation (24), hosted configuration, real human-labelled
+held-out outcomes and deployed runtime acceptance remain required. The 80%
+executability and improved-detection gates remain unmeasured; nothing has been
+enabled by default or released by the tests above.
 
 A separate provider-endpoint correction normalizes the configured trailing API
 suffix before passing it to the pinned SDK, which already supplies that suffix
