@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-20 have implementations with the
+As of 2026-12-10, slices 1-21 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 21-24 below remain pending;
+Slices 22-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -81,7 +81,14 @@ is archived separately and native revisions start at 1. Six focused parser/API/
 PostgreSQL checks and the selected-import dashboard flow passed. No actual source
 data was imported. See [reviewed imports](reviewed-imports.md).
 
-Remaining slices are hosted identity and tenant isolation (21), dashboard refresh (22), controlled
+Slice 21 adds opt-in access-JWT verification, fixed issuer/audience/team/algorithm,
+bounded JWKS refresh, backend roles and an explicitly provisioned fresh-database
+binding checked by API and worker. Its isolation unit is a dedicated deployment,
+database, credentials and artifact volume per team, not shared multi-tenant native
+tables. Six focused signed-token/API/binding tests passed. No real IdP, tenant
+database or production BFF was provisioned. See [hosted access](hosted-identity.md).
+
+Remaining slices are dashboard refresh (22), controlled
 held-out evaluation (23), and deployment/cutover acceptance (24). They are not
 implemented or approved by the tests above. Hosted configuration, human-labelled
 held-out outcomes and deployment evidence are still required for their release

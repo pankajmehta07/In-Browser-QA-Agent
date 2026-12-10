@@ -38,5 +38,5 @@ async def health_db():
             "ok":      False,
             "service": "server",
             "db":      "unreachable",
-            "error":   str(error),
+            "error":   "Database connectivity could not be verified.",
         }

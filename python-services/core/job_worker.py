@@ -137,6 +137,10 @@ class Worker:
         return {"operation": row["kind"], "status": status, "tests": outcomes, "safe_to_retry": False}
 
     async def run_once(self):
+        from core.hosted_identity import HostedSettings, require_database_binding, hosted_enabled, IdentityError
+        try:
+            if hosted_enabled(): await require_database_binding(HostedSettings.from_env().team)
+        except IdentityError: raise JobStorageError('Hosted database binding is unavailable; no work was claimed.') from None
         await self.store.recover()
         from core.schedules import enabled
         if enabled():
