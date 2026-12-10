@@ -11,9 +11,9 @@ implementation in new focused draft PRs.
 
 ## Published delivery checkpoint
 
-As of 2026-12-10, slices 1-21 have implementations with the
+As of 2026-12-10, slices 1-22 have implementations with the
 capability boundaries below. No PR has been merged by this integration work.
-Slices 22-24 below remain pending;
+Slices 23-24 below remain pending;
 the complete prototype has not been migrated or enabled in develop.
 
 | Slice | Draft PR | Base |
@@ -88,7 +88,14 @@ database, credentials and artifact volume per team, not shared multi-tenant nati
 tables. Six focused signed-token/API/binding tests passed. No real IdP, tenant
 database or production BFF was provisioned. See [hosted access](hosted-identity.md).
 
-Remaining slices are dashboard refresh (22), controlled
+Slice 22 refreshes the opt-in workspace with compact navigation, light/dark
+appearance, verified-role display and structured execution diagnostics. Existing
+data, consent and API semantics remain unchanged; preferences store UI settings
+only. Thirty dashboard/gateway tests passed in the serial run, with desktop/mobile
+captures inspected. The concurrent-load run had a cold-navigation timeout, not
+masked by longer timeouts. See [workspace refresh](dashboard-refresh.md).
+
+Remaining slices are controlled
 held-out evaluation (23), and deployment/cutover acceptance (24). They are not
 implemented or approved by the tests above. Hosted configuration, human-labelled
 held-out outcomes and deployment evidence are still required for their release

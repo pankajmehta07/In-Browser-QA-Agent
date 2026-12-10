@@ -163,6 +163,29 @@ test('reviewed import previews and selected confirmation cannot queue execution'
   assert.equal(state.writes[1].body.digest, 'a'.repeat(64));
 });
 
+test('compact navigation and dark appearance persist while mobile navigation stays usable', async t => {
+  const { page, state } = await workspace(t);
+  await page.getByRole('button', { name: 'Collapse navigation', exact: true }).click();
+  await expect(page.locator('main.fast-workspace')).toHaveAttribute('data-compact', 'true');
+  await page.getByRole('button', { name: 'Use dark appearance', exact: true }).click();
+  await expect(page.locator('main.fast-workspace')).toHaveAttribute('data-theme', 'dark');
+  await capture(page, 'workspace-dark-runner-desktop');
+  await page.getByRole('button', { name: 'Test Library', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Test Library', exact: true })).toBeVisible();
+  await capture(page, 'workspace-dark-compact-desktop');
+  await page.reload();
+  await expect(page.locator('main.fast-workspace')).toHaveAttribute('data-compact', 'true');
+  await expect(page.locator('main.fast-workspace')).toHaveAttribute('data-theme', 'dark');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Page Agent', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Run History', exact: true }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await capture(page, 'workspace-dark-mobile');
+  assert.equal(await page.locator('main.fast-workspace').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(25, 31, 34)');
+  assert.equal(state.writes.length, 0);
+});
+
 test("duplicate retains lifecycle and configuration; filtered bulk delete reports failures", async t => {
   const { page, state } = await workspace(t);
   await page.getByRole("button", { name: "Test Library", exact: true }).click();
