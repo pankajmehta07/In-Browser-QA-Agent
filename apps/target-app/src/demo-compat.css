@@ -6,7 +6,7 @@ dialog.modal {
   border: 1px solid var(--line);
 }
 dialog.modal::backdrop { background: rgba(13, 55, 41, 0.44); }
-.setting-row input[type="checkbox"] { right: 20px; width: 40px; height: 22px; margin: 0; padding: 0; }
+.setting-row input[type="checkbox"] { right: 20px; width: 40px; height: 22px; margin: 0; padding: 0; z-index: 1; }
 @media (max-width: 780px) {
   .app-header { height: auto; flex-wrap: wrap; padding-block: 8px; }
   .header-left { width: 100%; min-width: 0; flex: 1 1 100%; }

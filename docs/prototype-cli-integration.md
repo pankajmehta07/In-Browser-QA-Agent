@@ -26,6 +26,11 @@ and its CSS are isolated. `express` retains the earlier compatibility UI.
 `VITE_DASHBOARD_BACKEND=fastapi` when using the full prototype.
 `deploy/Dockerfile.prototype` builds the combined backend with Chromium;
 the existing native Dockerfiles and compose configuration remain unchanged.
+The retained root `docker-compose.yaml` is the earlier native/Express stack,
+not the full prototype quickstart. Its Node server command is pinned explicitly
+so changing `npm run dev:server` to Python does not break that image. Use the
+host quickstart above for the complete UI, or configure the prototype image
+with a dedicated database and reachable authorized target for container use.
 
 **Separate databases are mandatory.** The prototype `DATABASE_URL` schema and
 native CLI `DB_*` schema are not interchangeable. Do not point them at the same
