@@ -17,15 +17,17 @@ export function SessionOutcome({ session }) {
       status: session.stopReason && session.stopReason !== 'proposal_complete' ? 'partial'
         : failed ? 'tests_failed' : !runs.length ? 'drafts_ready' : runs.length < cases.length ? 'partial' : 'checks_passed' };
   })();
+  const revised = session.status === 'completed' && session.lastOperation === 'draft_refinement'
+    && report.status === 'drafts_ready' && report.executed === 0;
   const Icon = report.status === 'checks_passed' ? CheckCircle2 : report.status === 'drafts_ready' ? FileText : AlertTriangle;
   return <section className="pa-outcome" data-outcome={report.status} aria-label="Testing outcome">
     <Icon size={19} aria-hidden="true" />
-    <div><h3>{session.lastOperation === 'draft_refinement' ? 'Draft updated' : titles[report.status] || 'Testing results'}</h3>
+    <div><h3>{revised ? 'Draft updated' : titles[report.status] || 'Testing results'}</h3>
       <ul className="pa-outcome-counts">{['drafted', 'executed', 'passed', 'failed', 'blocked', 'uncertain'].map(key =>
         <li key={key}>{report[key] || 0} {key}</li>)}</ul>
       {report.stopReason && reasons[report.stopReason] && <p>{reasons[report.stopReason]}</p>}
       {report.experimental > 0 && <p>{report.experimental} experimental executions with unconfirmed expectations</p>}
-      {session.lastOperation === 'draft_refinement' && <p>{session.summary}</p>}
+      {revised && <p>{session.summary}</p>}
       <p className="pa-muted">Coverage remains partial.</p>
     </div>
   </section>;
