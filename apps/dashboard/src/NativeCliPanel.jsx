@@ -30,7 +30,7 @@ export function NativeCliEvidence({ session }) {
       {session.error && <p role="alert">{session.error}</p>}
       {(session.blockedRequests || []).length > 0 && <details><summary>Blocked requests ({session.blockedRequests.length})</summary><ul>{session.blockedRequests.map((request, index) => <li key={index}>{request.method} {request.url}: {request.reason}</li>)}</ul></details>}
       {session.uncertainAction && <p role="alert">Action completion is uncertain. Inspect the website before starting another run.</p>}
-      <ol>{session.nativeActions.map((action, index) => <li key={index}><strong>{action.action} {action.target}</strong><p>{action.status}{action.duration_ms != null ? ` · ${action.duration_ms} ms` : ''}</p></li>)}</ol>
+      <ol>{session.nativeActions.map((action, index) => <li key={index}><strong>{action.action} {action.target}</strong><p>{action.status}{action.duration_ms != null ? ` · ${action.duration_ms} ms` : ''}</p>{action.diagnostic && <p>{action.diagnostic}</p>}</li>)}</ol>
     </section>
   </div>;
 }

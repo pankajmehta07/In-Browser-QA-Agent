@@ -16,7 +16,9 @@ test('full prototype exposes native CLI review, revision and execution without p
   const context = await browser.newContext(); t.after(() => context.close());
   const page = await context.newPage(); const writes = []; let submitted;
   let session = { id: 'cli-session', agentVersion: 4, goal: 'Verify login', targetUrl: 'http://127.0.0.1:5173/',
-    status: 'waiting_for_user', stage: 'review', cases: [], events: [], nativeActions: [], actionCount: 1,
+    status: 'waiting_for_user', stage: 'review', cases: [], events: [], nativeActions: [{ action: 'goto',
+      target: 'http://127.0.0.1:5173/contact', status: 'failed', duration_ms: 10000,
+      diagnostic: 'Navigation timed out. The agent can reconsider from fresh page evidence.' }], actionCount: 2,
     options: { maxActions: 30 }, coverage: { status: 'partial' },
     pending: { id: 'review-one', kind: 'cli_review', planDigest: 'bound-plan',
       steps: [{ action: 'click', target: 'Login' }], review: { status: 'approved', reason: 'Observed control', issues: [] } } };
@@ -42,6 +44,8 @@ test('full prototype exposes native CLI review, revision and execution without p
   await page.getByLabel('I own or am authorized to inspect this website').check();
   await page.getByRole('button', { name: 'Start exploring' }).click();
   await expect(page.getByRole('button', { name: 'Approve plan', exact: true })).toBeVisible();
+  await expect(page.getByText('Navigation timed out. The agent can reconsider from fresh page evidence.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Action completion is uncertain. Inspect the website before starting another run.', { exact: true })).toHaveCount(0);
   assert.equal(submitted.agentMode, 'native_cli');
   assert.equal(writes.length, 1);
   await page.getByLabel('Revision feedback', { exact: true }).fill('Check the error message too');

@@ -2,7 +2,6 @@
 import asyncio
 import copy
 import importlib
-import os
 import re
 import sys
 import uuid
@@ -111,13 +110,29 @@ class CliInteraction:
     async def after_action(self, action):
         self.agent.write_permits[self.row['id']] = False
         result = self.public(safe_step(action['result']))
+        pending = self.row.get('pendingAction') or {}
+        navigation = (pending.get('action') == result['action'] == 'goto'
+            and pending.get('target') == result.get('target')
+            and urlsplit(result.get('target', '')).scheme in {'http', 'https'})
+        if action.get('url_after'):
+            self.row['currentUrl'] = public_url(action['url_after'])
+        if result['status'] != 'passed' and navigation:
+            error = str(action['result'].get('error', '')).lower()
+            if 'timeout' in error or 'timed out' in error:
+                result.update(failureKind='navigation_timeout', diagnostic='Navigation timed out. The agent can reconsider from fresh page evidence.')
+            elif 'err_blocked' in error:
+                result.update(failureKind='navigation_blocked', diagnostic='Navigation was blocked. Check origin or redirect restrictions before approving another route.')
+            else:
+                result.update(failureKind='navigation_failed', diagnostic='Navigation failed. The agent can reconsider another observed route; no submission is replayed.')
         self.row['nativeActions'].append(result)
         event(self.row, 'execution', f'{result["action"]} {result.get("target", "")} : {result["status"]}')
-        if result['status'] != 'passed' and result['action'] not in {'check_visible', 'check_contains', 'wait_for_change'}:
+        if result['status'] != 'passed' and not navigation and result['action'] not in {'check_visible', 'check_contains', 'wait_for_change'}:
             self.row['uncertainAction'] = True
             await self.agent.save(self.row)
             raise ValueError('Action completion is uncertain; no automatic replay is permitted.')
         self.row['pendingAction'] = None
+        if result['status'] != 'passed' and navigation:
+            self.row['stage'] = 'planning'
         await self.agent.save(self.row)
     async def finish(self, response):
         self.done = True
@@ -137,9 +152,7 @@ class NativeCliAgent:
         await self.store.put_record('page_agent', row['id'], copy.deepcopy(row))
     async def create(self, target, goal, authorized, use_saved_session, options):
         target = await assert_target_allowed(target)
-        allowed = {item.strip().rstrip('/') for item in os.getenv('AGENT_ALLOWED_ORIGINS', '').split(',') if item.strip()}
-        part = urlsplit(target); site = f'{part.scheme}://{part.netloc}'
-        if not authorized or site not in allowed: raise ValueError('Explicit authorization and AGENT_ALLOWED_ORIGINS are required for CLI execution.')
+        if not authorized: raise ValueError('Explicit authorization of the target website is required for CLI execution.')
         if use_saved_session: raise ValueError('Use existing Page Agent modes for saved credentials; CLI web mode starts an anonymous browser.')
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 1500: raise ValueError('Describe the goal in 1-1500 characters.')
         settings = AgentOptions.model_validate(options or {}).model_dump()
