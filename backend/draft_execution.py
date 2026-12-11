@@ -1,6 +1,7 @@
 """Explicit draft trials, pinned independently of permanent Test Library records."""
 
 import copy
+from backend.agent_feedback import feedback_digest
 import re
 import uuid
 from datetime import datetime, timezone
@@ -60,6 +61,7 @@ class DraftExecutionService:
                     "targetUrl": session["targetUrl"], "useSavedSession": session["useSavedSession"],
                     "sourcePageAgentId": session_id, "sourcePageAgentCaseId": case_id,
                     "createdAt": datetime.now(timezone.utc).isoformat()}
+                snapshot.setdefault('feedbackDigest', feedback_digest(case))
                 await tx.put("agent_draft_run", snapshot_id, snapshot)
                 return snapshot
             if session.get("agentVersion") != 2:
@@ -100,6 +102,7 @@ class DraftExecutionService:
                 if existing["plan"]["digest"] != plan["digest"]: raise ValueError("The reviewed draft changed. Use a new execution request.")
                 return existing
             snapshot = {"id": snapshot_id, "name": raw["name"], "targetUrl": session["targetUrl"],
+                'feedbackDigest': feedback_digest(case),
                 "useSavedSession": session["useSavedSession"], "sourcePageAgentId": session_id,
                 "sourcePageAgentCaseId": case_id, "createdAt": datetime.now(timezone.utc).isoformat(), "plan": plan}
             await tx.put("agent_draft_run", snapshot_id, snapshot)
@@ -132,6 +135,7 @@ class DraftExecutionService:
             if existing["plan"]["digest"] != plan["digest"]: raise ValueError("The reviewed draft changed. Use a new execution request.")
             return existing
         snapshot = {"id": snapshot_id, "name": checked["name"], "sourcePageAgentId": session["id"],
+            'feedbackDigest': feedback_digest(case),
             "sourcePageAgentCaseId": case["id"], "createdAt": datetime.now(timezone.utc).isoformat(), "plan": copy.deepcopy(plan)}
         await tx.put("agent_draft_run", snapshot_id, snapshot)
         return snapshot
@@ -142,7 +146,8 @@ class DraftExecutionService:
             key = identity + ":" + snapshot["sourcePageAgentCaseId"]
             old = await tx.get("agent_draft_status", key)
             if not old or old["createdAt"] <= snapshot["createdAt"]:
-                await tx.put("agent_draft_status", key, {"id": job["id"], "draftRunId": snapshot["id"], "createdAt": snapshot["createdAt"]})
+                await tx.put("agent_draft_status", key, {"id": job["id"], "draftRunId": snapshot["id"], "createdAt": snapshot["createdAt"],
+                    **({'feedbackDigest': snapshot['feedbackDigest']} if snapshot.get('feedbackDigest') else {})})
 
 
 async def execute_draft(snapshot_id, store):

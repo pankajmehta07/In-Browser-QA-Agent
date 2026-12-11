@@ -515,20 +515,24 @@ class PageAgentService:
         session = await self.store.get_record("page_agent", session_id)
         if not session:
             raise LookupError("Page Agent conversation not found.")
+        import copy
+        session = copy.deepcopy(session)
+        from backend.agent_outcome import session_outcome
+        from backend.agent_feedback import feedback_digest, attach_trial
+        for case in session.get('cases', []):
+            case['feedbackDigest'] = feedback_digest(case)
         if session.get("agentVersion") == 4:
             return await self.native_agent().get(session_id)
         if session.get("agentVersion") in {2, 3}:
-            import copy
-            session = copy.deepcopy(session)
             for case in session.get("cases", []):
-                last = await self.store.get_record("agent_draft_status", session_id + ":" + case["id"])
-                if last: case["lastDraftRun"] = last
+                await attach_trial(self.store, session, case)
+            if session.get('agentVersion') == 3:
+                from backend.agent_outcome import refresh_objectives
+                refresh_objectives(session)
+            session['outcome'] = session_outcome(session)
             return session
-        import copy
-        session = copy.deepcopy(session)
         for case in session.get("cases", []):
-            last = await self.store.get_record("agent_draft_status", session_id + ":" + case["id"])
-            if last: case["lastDraftRun"] = last
+            await attach_trial(self.store, session, case)
         await self._apply_interaction_profile(session)
         # Old conversations gain field-level guidance without an AI call or a database migration.
         for case in session.get("cases", []):
@@ -545,6 +549,7 @@ class PageAgentService:
             if checked["status"] == "needs_input":
                 case["status"] = "needs_input"
                 case["reasons"] = list(dict.fromkeys([*case.get("reasons", []), *checked["reasons"]]))
+        session['outcome'] = session_outcome(session)
         return session
 
     async def _apply_interaction_profile(self, session):
@@ -581,6 +586,9 @@ class PageAgentService:
 
     async def advance(self, session_id):
         existing = await self.store.get_record("page_agent", session_id)
+        if existing and existing.get('draftRefinement') and existing.get('agentVersion') not in {2, 3, 4}:
+            from backend.agent_v2 import GeneralizedAgent
+            return await GeneralizedAgent(self.store, self.ai).advance(session_id)
         if existing and existing.get("agentVersion") == 4:
             return await self.native_agent().advance(session_id)
         if existing and existing.get("agentVersion") in {2, 3}:
@@ -948,9 +956,12 @@ class PageAgentService:
 
     async def refine_case(self, session_id, case_id, feedback, expected_digest):
         session = await self.get(session_id)
-        if session.get("agentVersion") != 3:
-            raise ValueError("Conversational draft refinement is available in Adaptive testing (v3). Manual editing remains available in other modes.")
-        return await self.modern_agent(session).request_refinement(session_id, case_id, feedback, expected_digest)
+        if session.get("agentVersion") == 3:
+            return await self.modern_agent(session).request_refinement(session_id, case_id, feedback, expected_digest)
+        if session.get('agentVersion') == 4:
+            raise ValueError('Use Request revision on the current CLI plan; CLI actions are not draft test cases.')
+        from backend.agent_feedback import request_feedback
+        return await request_feedback(self.store, session_id, case_id, feedback, expected_digest)
 
 
 async def discover_page(session, approved=None):

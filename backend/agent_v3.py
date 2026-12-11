@@ -60,6 +60,9 @@ class AdaptiveAgent(GeneralizedAgent):
         self.offline = False
 
     async def save(self, session):
+        from backend.agent_outcome import session_outcome
+        session['outcome'] = session_outcome(session)
+        session.setdefault('coverage', {})['executedCases'] = session['outcome']['executed']
         if self.offline:
             await self.store.put_record("agent_v3_execution", session["id"], session)
         else:
@@ -156,6 +159,7 @@ class AdaptiveAgent(GeneralizedAgent):
                     self.question(session, "The browser closed after a write. Inspect the existing outcome before retrying; completed writes will not be replayed.",
                         "uncertain", options=["stop", "acknowledge"])
                     return
+                session['stopReason'] = 'proposal_cycle_limit'
                 for _ in range(10):
                     await self.check_limits(session)
                     if session["coverage"]["observedStates"] > session["options"]["maxStates"]:
@@ -169,6 +173,9 @@ class AdaptiveAgent(GeneralizedAgent):
                             "observations": [compact(observation)], "frontier": front, "objectives": session["objectives"],
                             "requirements": session["requirements"], "authorization": session["authorization"],
                             "credentialBindingsAvailable": bool(session.get("credentialRef")),
+                            "skippedExploration": session['graph']['skipped'][-10:],
+                            "explorationProgress": [{k: a.get(k) for k in ('stateId', 'controlRef', 'action', 'value')}
+                                for a in session['graph'].get('attempts', [])[-20:]],
                             "existingCoverage": [{"name": c["name"], "expected": c["expected"], "lastRun": c.get("lastRun", {}).get("status")} for c in session["cases"]],
                             "maxCases": session["options"]["batchSize"], "instructions": INSTRUCTIONS}, Proposal)
                         session["v3Candidate"] = proposal
@@ -233,6 +240,7 @@ class AdaptiveAgent(GeneralizedAgent):
                         self.question(session, proposal["question"], "login_test_data" if proposal["inputKind"] == "credentials" else "clarification")
                         return
                     if proposal["complete"]:
+                        session['stopReason'] = 'proposal_complete'
                         break
                     # Cases always execute from the root; use a fresh snapshot for the next exploration proposal.
                     observation = await self.observe(session, browser)
@@ -280,17 +288,21 @@ class AdaptiveAgent(GeneralizedAgent):
                         if not control:
                             session["graph"]["skipped"].append({"reason": "unobserved_exploration_control"})
                             continue
-                        key = digest([observation["id"], action])
-                        if key in session["explorationAttempts"]:
-                            session["graph"]["skipped"].append({"reason": "repeated_exploration_action"})
-                            break
+                        from backend.agent_frontier import attempted, action_identity
+                        action = {**action, 'stateId': observation['id']}
+                        key = digest(action_identity(session['graph'], action))
+                        if key in session["explorationAttempts"] or attempted(session['graph'], action):
+                            session["graph"]["skipped"].append({'stateId': observation['id'], 'controlRef': control['id'], "reason": "repeated_exploration_action"})
+                            continue
                         session["explorationAttempts"].append(key)
                         if len(session.get("inspectionPath", [])) >= session["options"]["maxDepth"]:
-                            raise ExplorationLimit("depth_limit")
+                            session['graph']['skipped'].append({'stateId': observation['id'], 'reason': 'depth_limit'})
+                            continue
                         reason = action_reason(inspection_scope, action["action"], control, action["value"])
                         if reason != "allowed" or control.get("submit") or control.get("type") == "password" or control.get("record"):
-                            session["graph"]["skipped"].append({"reason": reason if reason != "allowed" else "execution_only_action"})
-                            break
+                            session["graph"]["skipped"].append({'stateId': observation['id'], 'controlRef': control['id'], "reason": reason if reason != "allowed" else "execution_only_action"})
+                            continue
+                        session['graph'].setdefault('attempts', []).append(action)
                         entry = await self.journal_action(session, action, observation, control, "exploration")
                         try:
                             await browser.act(action, control)
@@ -307,12 +319,15 @@ class AdaptiveAgent(GeneralizedAgent):
                         session["graph"]["edges"].append({"from": observation["id"], "to": destination["id"], "action": action})
                         observation = destination
                     else:
+                        session['stopReason'] = 'no_next_action'
                         break
-                session["coverage"]["executedCases"] = sum(bool(c.get("lastRun")) for c in session["cases"])
+                from backend.agent_outcome import session_outcome
+                session["coverage"]["executedCases"] = session_outcome(session)['executed']
                 session["status"], session["stage"] = "completed", "review"
                 session["summary"] = f"{session['coverage']['executedCases']} of {len(session['cases'])} drafted cases executed. Coverage remains partial; unconfirmed outcomes are experimental."
-                self.event(session, "suggestion", "Adaptive testing finished within its scope. Review execution evidence and uncovered objectives.")
+                self.event(session, "suggestion", "Adaptive testing stopped. Review actual execution results, stop reasons and uncovered objectives.")
         except ExplorationLimit as error:
+            session['stopReason'] = str(error)
             session["graph"]["skipped"].append({"reason": str(error)})
             session["status"], session["stage"] = "completed", "review"
         finally:
@@ -339,6 +354,7 @@ class AdaptiveAgent(GeneralizedAgent):
                 if attempt == session["options"].get("maxReplans", 3):
                     raise
                 case["replans"] = case.get("replans", 0) + 1
+                case['bindingRetries'] = case['replans']
                 if case["replans"] > session["options"].get("maxReplans", 3):
                     raise StaleControlError("Case replan allowance exhausted; the test intent was not changed.")
                 regions = [c for c in observation["controls"] if c["name"] == target.containerName and c["role"] == target.containerRole]
@@ -513,10 +529,8 @@ class AdaptiveAgent(GeneralizedAgent):
         session["coverage"]["executedCases"] = sum(bool(c.get("lastRun")) for c in session["cases"]) + 1
         session.pop("browserLostAfterWrite", None)
         session.pop("activeRuntimeRun", None)
-        for objective in session.get("objectives", []):
-            matching = [c for c in session["cases"] if objective["text"] in c["draft"].get("objectives", [])]
-            completed = [c for c in matching if c.get("lastRun") or c["id"] == case["id"]]
-            objective["status"] = "executed" if matching and len(completed) == len(matching) else "partial" if completed else "proposed"
+        from backend.agent_outcome import refresh_objectives
+        refresh_objectives(session, case['id'], result)
         return result
 
     @staticmethod
@@ -557,6 +571,8 @@ class AdaptiveAgent(GeneralizedAgent):
                 "feedback": feedback.strip(), "intentDigest": expected_digest}
             session.update(status="queued", stage="explore", pending=None)
             session.pop("error", None)
+            session.pop('stopReason', None)
+            session.pop('outcome', None)
             self.event(session, "user", f'Refine "{case["name"]}": {feedback.strip()}')
             await tx.put("page_agent", identity, session)
             return session
@@ -594,12 +610,11 @@ class AdaptiveAgent(GeneralizedAgent):
         session["caseSignatures"] = list(dict.fromkeys(c["intentDigest"] for c in session["cases"]))
         session.pop("draftRefinement", None)
         session.update(status="completed", stage="review", lastOperation="draft_refinement",
+            stopReason='draft_refinement',
             summary="Draft updated from your feedback. This revision has not been run or published.")
         session["coverage"]["executedCases"] = sum(bool(c.get("lastRun")) for c in session["cases"])
-        for objective in session.get("objectives", []):
-            matches = [c for c in session["cases"] if objective["text"] in c["draft"].get("objectives", [])]
-            executed = sum(bool(c.get("lastRun")) for c in matches)
-            objective["status"] = "executed" if matches and executed == len(matches) else "partial" if executed else "proposed"
+        from backend.agent_outcome import refresh_objectives
+        refresh_objectives(session)
         self.event(session, "suggestion", redacted(revision["summary"]) + " This revision has not been run or published.")
         await self.save(session)
 

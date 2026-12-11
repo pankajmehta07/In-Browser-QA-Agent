@@ -1,6 +1,7 @@
 """DOM-first scoped observation and tools for the opt-in adaptive agent."""
 
 import asyncio
+import unicodedata
 import time
 import uuid
 from pathlib import Path
@@ -187,6 +188,12 @@ class AdaptiveBrowser(BrowserObserver):
         matches = [c for c in observation["controls"] if c["name"] == target.name and (not target.role or c["role"] == target.role)
             and (not target.containerName or c.get("containerName") == target.containerName)
             and (not target.containerRole or c.get("containerRole") == target.containerRole)]
+        if not matches:
+            def normalized(value): return ' '.join(unicodedata.normalize('NFC', value or '').casefold().split())
+            matches = [c for c in observation['controls'] if normalized(c['name']) == normalized(target.name)
+                and (not target.role or c['role'] == target.role)
+                and (not target.containerName or normalized(c.get('containerName')) == normalized(target.containerName))
+                and (not target.containerRole or c.get('containerRole') == target.containerRole)]
         if len(matches) != 1:
             raise StaleControlError("Intent does not identify one currently observed control.")
         await self.locate(matches[0])
