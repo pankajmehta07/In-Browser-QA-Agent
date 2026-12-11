@@ -21,7 +21,7 @@
     "test:native-python": "python -m unittest discover -s python-services/tests -q",
     "test:python": "python -m pytest -c backend/pytest.ini backend/tests",
     "test:workspace-ui": "node --test tests/workspace-design.test.mjs",
-    "test:agent-ui": "node --test tests/agent-v2-ui.test.mjs tests/agent-v3-ui.test.mjs tests/conversation-matching.test.mjs",
+    "test:agent-ui": "node --test tests/agent-v2-ui.test.mjs tests/agent-v3-ui.test.mjs tests/conversation-matching.test.mjs tests/page-agent-outcomes-ui.test.mjs",
     "test:legacy": "node --test \"server/test/*.test.js\"",
     "dev:native-api": "python -m uvicorn api.main:app --app-dir python-services --host 127.0.0.1 --port 8000",
     "auth:setup": "python -m backend.auth_setup",

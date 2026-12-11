@@ -42,9 +42,10 @@ test("Legacy Page Agent runs drafts without publication and reopens matching con
   const buttonBoxes = await toolbar.locator("button").evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect(); return { y: box.y, height: box.height };
   }));
-  assert.equal(buttonBoxes.length, 3);
+  assert.equal(buttonBoxes.length, 4);
   assert.ok(buttonBoxes.every(box => Math.abs(box.y - buttonBoxes[0].y) < 1 && box.height === 44), JSON.stringify(buttonBoxes));
   await expect(toolbar.getByRole("button", { name: "Edit", exact: true })).toHaveAttribute("title", "Edit draft test");
+  await expect(toolbar.getByRole("button", { name: "Refine Inspect Projects in conversation", exact: true })).toHaveAttribute("title", "Refine in conversation");
   await expect(toolbar.getByRole("button", { name: "Save to Test Library", exact: true })).toHaveAttribute("title", "Save to Test Library");
   await page.getByRole("button", { name: "Run draft", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Run legacy draft" });
