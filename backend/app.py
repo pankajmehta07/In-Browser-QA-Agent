@@ -56,34 +56,59 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
     @asynccontextmanager
     async def lifespan(app):
         job_task = None
+        execution_task = None
+        maintenance_task = None
+        generation_task = None
         schedule_task = None
+        stopping = asyncio.Event()
         await store.initialize()
-        async def process_jobs():
-            while True:
-                handled = await jobs.run_once()
-                if not handled:
-                    await asyncio.sleep(0.5)
-
+        if isinstance(store, RecordStore):
+            try:
+                await store.acquire_runtime()
+                await store.recover_interrupted_jobs()
+            except BaseException:
+                await store.close()
+                raise
+        if isinstance(ai_service, AiService):
+            await ai_service.open()
         async def process_schedules():
             while True:
                 await schedules.tick()
                 await asyncio.sleep(60)
 
+        async def maintain_caches():
+            while not stopping.is_set():
+                try:
+                    await store.prune_caches()
+                except Exception as error:
+                    import logging
+                    logging.getLogger(__name__).warning('Cache maintenance deferred (%s)', type(error).__name__)
+                try:
+                    await asyncio.wait_for(stopping.wait(), timeout=60)
+                except TimeoutError:
+                    pass
+
         if isinstance(store, RecordStore):
-            job_task = asyncio.create_task(process_jobs())
+            job_task = asyncio.create_task(jobs.serve(stopping, kinds=JobService.EXECUTION_KINDS))
+            execution_task = asyncio.create_task(jobs.serve(stopping, kinds=JobService.EXECUTION_KINDS, resume_agents=False))
+            generation_task = asyncio.create_task(jobs.serve(stopping, kinds=JobService.GENERATION_KINDS, resume_agents=False))
             schedule_task = asyncio.create_task(process_schedules())
+            maintenance_task = asyncio.create_task(maintain_caches())
         try:
             yield
         finally:
+            stopping.set()
             if hasattr(page_agent_service, "shutdown"):
                 await page_agent_service.shutdown()
-            for task in (job_task, schedule_task):
+            for task in (job_task, execution_task, generation_task, schedule_task, maintenance_task):
                 if task:
                     task.cancel()
                     try:
                         await task
                     except asyncio.CancelledError:
                         pass
+            if isinstance(ai_service, AiService):
+                await ai_service.close()
             if isinstance(store, RecordStore):
                 await store.close()
 
@@ -233,7 +258,7 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
     async def import_workbook(kind: str, request: Request):
         content = await request.body()
         try:
-            imported = parse_workbook(content, kind, request.query_params.get("fileName", ""))
+            imported = await asyncio.to_thread(parse_workbook, content, kind, request.query_params.get("fileName", ""))
         except ValueError as error:
             return api_error("INVALID_WORKBOOK", str(error))
         await store.put_record("qa_import", kind, imported)
@@ -372,11 +397,13 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
 
     @app.get("/runs")
     async def runs(request: Request):
+        if 'pageSize' in request.query_params and hasattr(store, 'page_records'):
+            return await collection_page(request, 'run')
         return await store.list_records("run", 1000)
 
     @app.get("/runs/{run_id}")
     async def run(run_id: str, request: Request):
-        item = next((entry for entry in await store.list_records("run", 1000) if entry.get("id") == run_id), None)
+        item = await store.get_record('run', run_id)
         return item if item is not None else api_error("RUN_NOT_FOUND", "Run not found", 404, runId=run_id)
 
     @app.post("/runs/{run_id}/explain")
@@ -395,7 +422,20 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
 
     @app.get("/tests")
     async def tests(request: Request):
+        if request.query_params.get('catalog') == 'true' and hasattr(store, 'test_catalog'):
+            items = await store.test_catalog()
+            return {'items': items, 'total': len(items)}
+        if 'pageSize' in request.query_params and hasattr(store, 'page_records'):
+            return await collection_page(request, 'test')
         return await store.list_records("test", 1000)
+
+    async def collection_page(request, kind):
+        try:
+            query = request.query_params
+            return await store.page_records(kind, limit=int(query.get('pageSize', '30')), cursor=query.get('cursor', ''),
+                search=query.get('q', '').strip(), status=query.get('status', ''), category=query.get('category', ''))
+        except ValueError as error:
+            return api_error('INVALID_PAGE', str(error))
 
     @app.get("/tests/{test_id}/revisions")
     async def test_revisions(test_id: str, request: Request):
@@ -499,6 +539,22 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
             return await page_agent_service.cancel(session_id)
         except LookupError as error:
             return api_error("NOT_FOUND", str(error), 404)
+
+    @app.post("/agent/sessions/{session_id}/acknowledge-scope")
+    async def acknowledge_agent_scope(session_id: str, request: Request):
+        try:
+            native = getattr(page_agent_service, '_native_cli', None)
+            if native is not None and session_id in native.tasks:
+                raise ValueError('Stop the active CLI runtime before acknowledging inspection.')
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError('Send an inspection acknowledgement object.')
+            from backend.job_scopes import acknowledge_scope
+            return await acknowledge_scope(store, session_id, body.get('expectedUpdatedAt'), body.get('inspected'))
+        except LookupError as error:
+            return api_error('NOT_FOUND', str(error), 404)
+        except ValueError as error:
+            return api_error('INVALID_SCOPE_ACKNOWLEDGEMENT', str(error))
 
     @app.post("/agent/sessions/{session_id}/retry")
     async def retry_agent_session(session_id: str):

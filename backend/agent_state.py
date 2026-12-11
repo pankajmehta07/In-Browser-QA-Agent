@@ -19,8 +19,15 @@ class Transaction:
         if self.connection:
             value = await self.connection.fetchval("SELECT data FROM records WHERE team_id=$1 AND kind=$2 AND id=$3",
                 self.store.team_id, kind, key)
-            return self.store._decode(value) if value else None
+            return (await self.store._hydrate_records([self.store._decode(value)], self.connection))[0] if value else None
         return copy.deepcopy(await self.store.get_record(kind, key))
+
+    async def session_status(self, identity):
+        if self.connection:
+            row = await self.connection.fetchrow("SELECT data->>'status' AS status FROM records WHERE team_id=$1 AND kind='page_agent' AND id=$2",
+                self.store.team_id, identity)
+            return dict(row) if row else None
+        return await self.get('page_agent', identity)
 
     async def put(self, kind, key, value):
         if self.connection:
@@ -50,7 +57,7 @@ class AgentState:
 
     async def claim(self, identity):
         async with self.transaction(identity) as tx:
-            current, lease = await tx.get("page_agent", identity), await tx.get("agent_lease", identity)
+            current, lease = await tx.session_status(identity), await tx.get("agent_lease", identity)
             clock = await tx.clock()
             if not current or current["status"] == "cancelled" or lease and lease["until"] > clock:
                 return None
@@ -61,7 +68,7 @@ class AgentState:
     async def save(self, session, owner):
         identity = session["id"]
         async with self.transaction(identity) as tx:
-            current, lease = await tx.get("page_agent", identity), await tx.get("agent_lease", identity)
+            current, lease = await tx.session_status(identity), await tx.get("agent_lease", identity)
             if not current or current["status"] == "cancelled" or not lease or lease["owner"] != owner or lease["until"] <= await tx.clock():
                 raise asyncio.CancelledError("Session cancelled, deleted or lease lost")
             await tx.put("page_agent", identity, session)

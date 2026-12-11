@@ -3,7 +3,8 @@
 import asyncio
 import time
 from urllib.parse import urlsplit, urljoin
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
+from backend.browser_runtime import browser_session
 
 from backend.agent_contracts import digest, public_url
 from backend.agent_grounding import redacted, step_errors
@@ -70,9 +71,9 @@ class BrowserObserver:
 
     async def __aenter__(self):
         await assert_target_allowed(self.target)
-        self.playwright = await async_playwright().start()
+        self._browser_session = browser_session(headless=self.headless)
         try:
-            self.browser = await self.playwright.chromium.launch(headless=self.headless)
+            self.browser = await self._browser_session.__aenter__()
             self.context = await self.browser.new_context(storage_state=self.storage_state, service_workers="block", accept_downloads=False)
             await self.context.route("**/*", self._guard)
             if hasattr(self.context, "route_web_socket"):
@@ -98,11 +99,11 @@ class BrowserObserver:
 
     async def __aexit__(self, *_):
         try:
-            if self.browser:
-                await self.browser.close()
+            if self.context:
+                await self.context.close()
         finally:
-            if self.playwright:
-                await self.playwright.stop()
+            if getattr(self, '_browser_session', None):
+                await self._browser_session.__aexit__(None, None, None)
 
     async def _guard(self, route):
         request = route.request

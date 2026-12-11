@@ -1,4 +1,6 @@
 import hashlib
+import asyncio
+import copy
 import json
 import os
 import re
@@ -6,6 +8,7 @@ import time
 import uuid
 import math
 from datetime import datetime, timezone
+from contextlib import asynccontextmanager
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -62,16 +65,53 @@ class AiService:
         self.api_key = api_key if api_key is not None else os.getenv("GROQ_API_KEY", "")
         self.base_url = (base_url or os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")).rstrip("/")
         self.transport = transport
+        self._http = None
+        self._inflight = {}
         self.models = {"parse": os.getenv("LLM_PARSE_MODEL", "openai/gpt-oss-20b"),
                        "workflow": os.getenv("LLM_PLAN_MODEL", "openai/gpt-oss-120b"),
                        "summary": os.getenv("LLM_SUMMARY_MODEL", "openai/gpt-oss-20b"),
                        "voice": os.getenv("STT_MODEL", "whisper-large-v3-turbo")}
         self.daily_budget = int(os.getenv("LLM_DAILY_TOKEN_BUDGET", "100000"))
 
+    async def open(self):
+        if self._http is None:
+            self._http = httpx.AsyncClient(transport=self.transport, timeout=45)
+
+    async def close(self):
+        pending = list(self._inflight.values())
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
+
+    @asynccontextmanager
+    async def client(self, timeout=45):
+        if self._http is not None:
+            yield self._http
+        else:
+            async with httpx.AsyncClient(transport=self.transport, timeout=timeout) as client:
+                yield client
+
+    @staticmethod
+    def cached_result(cached, schema, validate):
+        if next(Draft202012Validator(schema).iter_errors(cached['value']), None):
+            raise AiSchemaError('Cached AI drafts need review.', cached['value'], {**cached['metadata'], 'cacheHit': True, 'recovered': True})
+        value = validate(cached['value']) if validate else cached['value']
+        return {'value': value, 'metadata': {**cached['metadata'], 'cacheHit': True,
+            'inputTokens': 0, 'outputTokens': 0, 'latencyMs': 0}}
+
     async def status(self):
         today = datetime.now(timezone.utc).date().isoformat()
         grouped = {}
-        for row in await self.store.list_records("ai_usage", 1000):
+        aggregate = hasattr(self.store, 'ai_usage_totals')
+        rows = await self.store.ai_usage_totals(today) if aggregate else await self.store.list_records('ai_usage', 1000)
+        for row in rows:
+            if aggregate:
+                grouped[(row['task'], row['model'])] = row
+                continue
             if not row.get("createdAt", "").startswith(today):
                 continue
             key = (row["task"], row["model"])
@@ -102,8 +142,8 @@ class AiService:
         key = hashlib.sha256((self.base_url + model + hashlib.sha256(self.api_key.encode()).hexdigest()).encode()).hexdigest()
         cached = await self.store.get_record("agent_model", key)
         if cached and cached.get("expires", 0) > time.time(): return
-        async with httpx.AsyncClient(transport=self.transport, timeout=15) as client:
-            response = await client.get(self.base_url + "/models", headers={"Authorization": f"Bearer {self.api_key}"})
+        async with self.client(15) as client:
+            response = await client.get(self.base_url + "/models", headers={"Authorization": f"Bearer {self.api_key}"}, timeout=15)
         if response.status_code != 200 or model not in {item.get("id") for item in response.json().get("data", [])}:
             raise ValueError("Agent model is unavailable for this provider account; review the model configuration.")
         await self.store.put_record("agent_model", key, {"expires": time.time() + 3600})
@@ -113,13 +153,42 @@ class AiService:
             sort_keys=True, default=str).encode()).hexdigest()
 
     async def generate(self, task, payload, schema, *, model=None, output_limit=1000, validate=None, budget_session=None):
+        parameters = dict(model=model, output_limit=output_limit, validate=validate, budget_session=budget_session)
+        if os.getenv('AGENT_EVALUATION_NO_CACHE') == '1':
+            return await self._generate_reserved(task, payload, schema, **parameters)
+        resolved = model or self.models.get(task, self.models['workflow'])
+        key = (self.cache_key(task, resolved, payload, schema), output_limit, (budget_session or {}).get('id'))
+        pending = self._inflight.get(key)
+        owner = pending is None
+        if owner:
+            pending = asyncio.create_task(self._generate_reserved(task, payload, schema, **parameters))
+            self._inflight[key] = pending
+            def completed(finished):
+                if self._inflight.get(key) is finished:
+                    self._inflight.pop(key, None)
+                if not finished.cancelled():
+                    finished.exception()
+            pending.add_done_callback(completed)
+        try:
+            result = copy.deepcopy(await asyncio.shield(pending))
+        except asyncio.CancelledError:
+            if owner:
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            raise
+        if not owner:
+            result = self.cached_result(result, schema, validate)
+            result['metadata']['coalesced'] = True
+        return result
+
+    async def _generate_reserved(self, task, payload, schema, *, model=None, output_limit=1000, validate=None, budget_session=None):
         from backend.agent_state import AgentState
         if not self.api_key:
             raise ValueError("Add GROQ_API_KEY to .env and restart the server to enable AI.")
         model = model or self.models.get(task, self.models["workflow"])
         cached = await self.store.get_record("ai_cache", self.cache_key(task, model, payload, schema)) if os.getenv("AGENT_EVALUATION_NO_CACHE") != "1" else None
         if cached and cached.get("expires", 0) > time.time():
-            return await self._generate(task, payload, schema, model=model, output_limit=output_limit, validate=validate)
+            return self.cached_result(cached, schema, validate)
         cooldown_key = hashlib.sha256((self.base_url + model + hashlib.sha256(self.api_key.encode()).hexdigest()).encode()).hexdigest()
         cooldown = await self.store.get_record("ai_cooldown", cooldown_key)
         if cooldown and cooldown["until"] > time.time():
@@ -166,16 +235,12 @@ class AiService:
         cache_id = self.cache_key(task, model, payload, schema)
         cached = await self.store.get_record("ai_cache", cache_id) if use_cache else None
         if cached and cached.get("expires", 0) > time.time():
-            if next(Draft202012Validator(schema).iter_errors(cached["value"]), None):
-                raise AiSchemaError("Cached AI drafts need review.", cached["value"], {**cached["metadata"], "cacheHit": True, "recovered": True})
-            value = validate(cached["value"]) if validate else cached["value"]
-            return {"value": value, "metadata": {**cached["metadata"], "cacheHit": True,
-                "inputTokens": 0, "outputTokens": 0, "latencyMs": 0}}
+            return self.cached_result(cached, schema, validate)
         usage = await self.status()
         if sum(row["budgetTokens"] for row in usage["today"]) + output_limit > self.daily_budget:
             raise ValueError("Daily AI budget reached. Existing tests and scan results remain available.")
         started = time.monotonic()
-        async with httpx.AsyncClient(transport=self.transport, timeout=45) as client:
+        async with self.client() as client:
             response = await client.post(self.base_url + "/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json={"model": model, "messages": [
@@ -287,7 +352,7 @@ class AiService:
             raise ValueError("Record up to two minutes of audio (10 MB maximum).")
         if not mime.startswith(("audio/", "video/webm", "video/mp4", "video/ogg")):
             raise ValueError("Upload a supported audio recording.")
-        async with httpx.AsyncClient(transport=self.transport, timeout=45) as client:
+        async with self.client() as client:
             response = await client.post(self.base_url + "/audio/transcriptions",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 data={"model": self.models["voice"], "response_format": "verbose_json"},

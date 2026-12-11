@@ -12,6 +12,39 @@ before(async () => {
   browser = await chromium.launch({ headless: true });
 });
 after(async () => { await browser?.close(); await vite?.close(); });
+test('inspection acknowledgement releases a native scope without execution or publication', async t => {
+  const context = await browser.newContext(); t.after(() => context.close());
+  const page = await context.newPage(), writes = [];
+  const session = { id: 'uncertain', agentVersion: 4, goal: 'Inspect uncertain action', targetUrl: 'https://example.test/',
+    status: 'interrupted', stage: 'executing', cases: [], events: [], nativeActions: [{ action: 'click', target: 'Create', status: 'failed' }],
+    actionCount: 1, options: { maxActions: 30 }, coverage: { status: 'partial' }, updatedAt: 'current-evidence',
+    uncertainAction: true, pendingAction: { action: 'click', target: 'Create' }, pending: null };
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('**/api/**', route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET') writes.push({ path, body: request.postDataJSON() });
+    if (path.endsWith('/health')) return route.fulfill({ json: { ok: true } });
+    if (path.endsWith('/auth/status')) return route.fulfill({ json: { enabled: false, authenticated: true, user: { role: 'owner' } } });
+    if (path.endsWith('/agent/sessions') && request.method() === 'POST') return route.fulfill({ json: session });
+    if (path.endsWith('/acknowledge-scope')) return route.fulfill({ json: { ...session, scopeAcknowledgement: { actionCount: 1 } } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Page Agent', exact: true }).click();
+  await page.getByLabel('Agent mode', { exact: true }).selectOption('native_cli');
+  await page.getByLabel('Testing goal', { exact: true }).fill(session.goal);
+  await page.getByLabel('I own or am authorized to inspect this website').check();
+  await page.getByRole('button', { name: 'Start exploring' }).click();
+  const acknowledge = page.getByRole('button', { name: 'Acknowledge inspection', exact: true });
+  await expect(acknowledge).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'I inspected the website and reconciled this action.', exact: true }).check();
+  await acknowledge.click();
+  await expect(page.getByText('Inspection acknowledged. The previous action will not be replayed.', { exact: true })).toBeVisible();
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1].body, { inspected: true, expectedUpdatedAt: 'current-evidence' });
+  assert.ok(writes[1].path.endsWith('/acknowledge-scope'));
+});
+
 test('full prototype exposes native CLI review, revision and execution without publishing', async t => {
   const context = await browser.newContext(); t.after(() => context.close());
   const page = await context.newPage(); const writes = []; let submitted;

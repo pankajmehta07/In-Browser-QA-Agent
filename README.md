@@ -100,6 +100,56 @@ options remain under `python-services/`. Integrated CLI mode starts anonymously,
 requires explicit website authorization and reviews each plan. It no longer
 requires `AGENT_ALLOWED_ORIGINS`; hosted target restrictions still apply.
 
+## Performance Boundaries
+
+Conversation reads batch draft-status and job lookups; conversation lists and
+provider-resume sweeps use compact database projections. Daily AI usage is
+aggregated in PostgreSQL without the former 1000-record reporting cap. Budget
+reservations, cooldowns and schema validation remain authoritative.
+
+One generation worker and two bounded execution workers run in one API process.
+Queue claims are atomic and scope-aware: overlapping origins, API dependencies
+or credential bindings serialize; unknown scopes use a global reservation.
+Native CLI approvals and uncertain actions retain their reservations. Selected
+suites pin revisions before queueing, and coordination keys never grant permission.
+Terminal native actions have an explicit inspection acknowledgement to release
+their reservation without clearing the journal or retrying any action. Changed
+action evidence invalidates an earlier acknowledgement. Exclusive-owner startup
+marks orphaned running work interrupted/failed rather than replaying it.
+
+Screenshot differences use native Pillow operations and run off the API event
+loop. Workbook parsing is also offloaded, with existing upload limits retained.
+Sequential jobs/suites may reuse Chromium, but each run has a fresh context;
+native CLI execution keeps its existing runtime. Session polling is single-flight
+and aborts on cleanup. Page Agent loads as a separate dashboard bundle.
+
+New session checkpoints reference immutable, content-addressed observation
+revisions in `agent_snapshots`. Unchanged observations are not rewritten. Snapshot
+and checkpoint writes commit together; missing snapshots fail closed. Reads
+hydrate the original session contract, including independent root controls.
+Legacy inline and `graph-v1` records remain readable; published graphs, digests
+and saved plans are not rewritten. Older code must hydrate the new storage format
+before reading newly saved sessions; do not downgrade against these rows blindly.
+
+Prompt version 6 can factor repeated observed control contracts into a lossless,
+self-contained dictionary. Offered references, authorization and outcome evidence
+are retained; context diagnostics report saved bytes. Identical in-flight model
+requests share one reservation only within the same session budget domain, while
+each caller still validates the result. Distinct requests retain atomic limits.
+Expired AI/model caches are removed in bounded batches; reservations, journals,
+observations, approvals and budget records are never cache-cleanup targets.
+
+The library and history use optional cursor pagination, server-side search and
+filters. Cross-page selection, schedules, pinned editing and full-suite execution
+remain available. Existing unpaged REST responses and native API array responses
+retain their original shape. Full run evidence is fetched only when selected.
+
+Use one API process for native CLI conversations: a PostgreSQL runtime ownership
+lock rejects a second API owner for the same team. Internal workers do not require
+multiple Uvicorn processes. This pass does not increase token/action budgets or
+claim measured unseen-website accuracy; production load and held-out evaluations
+remain separate release requirements.
+
 ## Verification
 
 ```powershell

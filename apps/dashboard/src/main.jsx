@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { AiComposer, ScanConclusion, SavedScans } from "./AiComposer.jsx";
 import { runJob } from "./jobClient.js";
 import { ScheduleControls } from "./ScheduleControls.jsx";
-import { PageAgent } from "./PageAgent.jsx";
+import { usePagedCollection } from './usePagedCollection.js';
+import { CollectionPager } from './CollectionPager.jsx';
 import {
   Activity,
   AlertCircle,
@@ -140,6 +141,12 @@ function getApprovalKey(step) {
   return `${step.name}-${step.oldSelector}-${step.newSelector}`;
 }
 
+const LazyPageAgent = lazy(() => import('./PageAgent.jsx').then(module => ({ default: module.PageAgent })));
+
+function PageAgent(props) {
+  return <Suspense fallback={<p role="status">Loading Page Agent...</p>}><LazyPageAgent {...props} /></Suspense>;
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState("runner");
   const [agentSessionId, setAgentSessionId] = useState(null);
@@ -165,9 +172,8 @@ export default function App() {
   const [savedSessionStatus, setSavedSessionStatus] = useState("checking");
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [result, setResult] = useState(null);
-  const [runs, setRuns] = useState([]);
   const [runMetrics, setRunMetrics] = useState(null);
-  const [tests, setTests] = useState([]);
+  const [editingDefinition, setEditingDefinition] = useState(null);
   const [selectedRun, setSelectedRun] = useState(null);
   const [selectedTestIds, setSelectedTestIds] = useState([]);
   const [approvalDecisions, setApprovalDecisions] = useState({});
@@ -176,6 +182,10 @@ export default function App() {
   const [serviceStatus, setServiceStatus] = useState("checking");
   const [testSearch, setTestSearch] = useState("");
   const [runFilter, setRunFilter] = useState("all");
+  const [testCategory, setTestCategory] = useState('all');
+  const testsPage = usePagedCollection('/tests', { search: testSearch, category: testCategory });
+  const runsPage = usePagedCollection('/runs', { status: runFilter });
+  const tests = testsPage.items, runs = runsPage.items;
   const [pendingDelete, setPendingDelete] = useState(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(null);
   const [isDeletingTests, setIsDeletingTests] = useState(false);
@@ -278,7 +288,7 @@ export default function App() {
 
   async function loadRuns() {
     try {
-      setRuns((await apiRequest("/runs")) || []);
+      await runsPage.reload();
     } catch (error) {
       setServiceStatus("offline");
       notify(error.message, "error");
@@ -296,10 +306,11 @@ export default function App() {
 
   async function loadTests() {
     try {
-      const loaded = (await apiRequest("/tests")) || [];
-      setTests(loaded);
-      const availableIds = new Set(loaded.map((test) => test.id));
-      setSelectedTestIds((current) => current.filter((id) => availableIds.has(id)));
+      const loaded = await testsPage.reload();
+      if (Array.isArray(loaded)) {
+        const availableIds = new Set(loaded.map((test) => test.id));
+        setSelectedTestIds((current) => current.filter((id) => availableIds.has(id)));
+      }
     } catch (error) {
       setServiceStatus("offline");
       notify(error.message, "error");
@@ -380,7 +391,7 @@ export default function App() {
     try {
       await apiRequest(
         editingTestId ? `/tests/${editingTestId}` : "/tests",
-        jsonRequest(editingTestId ? "PUT" : "POST", { name: testName.trim(), instruction, variant, reruns, targetUrl: websiteUrl, requirementId, visual: visualCheck, expectedRevision: tests.find(test => test.id === editingTestId)?.revision }),
+        jsonRequest(editingTestId ? "PUT" : "POST", { name: testName.trim(), instruction, variant, reruns, targetUrl: websiteUrl, requirementId, visual: visualCheck, expectedRevision: editingDefinition?.revision }),
       );
       await loadTests();
       notify(editingTestId ? "Test updated in the library." : "Test saved to the library.");
@@ -396,6 +407,7 @@ export default function App() {
   }
 
   function editSavedTest(test) {
+    setEditingDefinition(test);
     setVariables({});
     setEditingTestId(test.id);
     setTestName(test.name);
@@ -619,9 +631,9 @@ export default function App() {
       total: total ?? "...",
       passRate: total == null ? "..." : total ? Math.round((runMetrics.passedExecutions / total) * 100) : 0,
       healed: runMetrics?.healedExecutions ?? "...",
-      saved: tests.length,
+      saved: testsPage.total,
     };
-  }, [runMetrics, tests]);
+  }, [runMetrics, testsPage.total]);
 
   function changeView(view) {
     setActiveView(view);
@@ -639,7 +651,7 @@ export default function App() {
           {views.map(({ id, label, icon: Icon }) => (
             <button className={activeView === id ? "active" : ""} type="button" key={id} aria-label={label} title={label} aria-current={activeView === id ? "page" : undefined} onClick={() => changeView(id)}>
               <Icon size={18} /><span className="nav-label">{label}</span>
-              {id === "tests" && tests.length > 0 && <span className="nav-count">{tests.length}</span>}
+              {id === "tests" && testsPage.total > 0 && <span className="nav-count">{testsPage.total}</span>}
             </button>
           ))}
         </nav>
@@ -708,7 +720,7 @@ export default function App() {
               }}
               variables={variables}
               setVariables={setVariables}
-              selectedPlan={tests.find(test => test.id === editingTestId)?.plan}
+              selectedPlan={editingDefinition?.id === editingTestId ? editingDefinition.plan : undefined}
             />
           )}
 
@@ -744,8 +756,18 @@ export default function App() {
           {activeView === "tests" && (
             <TestLibrary
               tests={visibleTests}
-              totalTests={tests.length}
-              allTestIds={tests.map((test) => test.id)}
+              totalTests={testsPage.total}
+              page={testsPage}
+              category={testCategory}
+              setCategory={setTestCategory}
+              categories={testsPage.categories}
+              onSelectAll={async () => {
+                try {
+                  const catalog = await apiRequest('/tests?catalog=true');
+                  const entries = Array.isArray(catalog) ? catalog : catalog.items;
+                  setSelectedTestIds(entries.map(test => test.id));
+                } catch (failure) { notify(failure.message, 'error'); }
+              }}
               search={testSearch}
               setSearch={setTestSearch}
               selectedIds={selectedTestIds}
@@ -766,6 +788,7 @@ export default function App() {
 
           {activeView === "history" && (
             <RunHistory
+              page={runsPage}
               runs={visibleRuns}
               totalExecutions={runMetrics?.totalExecutions}
               filter={runFilter}
@@ -952,8 +975,7 @@ function AnalysisView({ targetUrl, setTargetUrl, analyzeWebsite, isAnalyzing, an
   </>;
 }
 
-function TestLibrary({ tests: allTests, totalTests, allTestIds, search, setSearch, selectedIds, setSelectedIds, runSavedTest, editSavedTest, runSuite, isRunning, setPendingDelete, requestBulkDelete, isDeletingTests, refresh, createTest, resetBaseline, openAgent }) {
-  const [category, setCategory] = useState("all");
+function TestLibrary({ tests: allTests, totalTests, page, category, setCategory, categories, onSelectAll, search, setSearch, selectedIds, setSelectedIds, runSavedTest, editSavedTest, runSuite, isRunning, setPendingDelete, requestBulkDelete, isDeletingTests, refresh, createTest, resetBaseline, openAgent }) {
   const [libraryError, setLibraryError] = useState("");
   const tests = category === "all" ? allTests : allTests.filter(test => (test.category || "Manual") === category);
   const allVisibleSelected = tests.length > 0 && tests.every((test) => selectedIds.includes(test.id));
@@ -969,9 +991,9 @@ function TestLibrary({ tests: allTests, totalTests, allTestIds, search, setSearc
   return <>
     <PageHeader eyebrow="Regression assets" title="Test Library" description={`${totalTests} reusable scenarios across your websites.`} action={<div className="header-actions"><button className="secondary-button icon-only" type="button" title="Refresh tests" aria-label="Refresh tests" onClick={refresh}><RefreshCw size={17} /></button><button type="button" onClick={createTest}><Plus size={17} />New test</button></div>} />
     <section className="surface library-surface">
-      <div className="library-toolbar"><label>Category <select value={category} onChange={event => setCategory(event.target.value)}><option value="all">All categories</option>{[...new Set(allTests.map(test => test.category || "Manual"))].map(value => <option key={value}>{value}</option>)}</select></label>{libraryError && <p role="alert">{libraryError}</p>}</div>
+      <div className="library-toolbar"><label>Category <select value={category} onChange={event => setCategory(event.target.value)}><option value="all">All categories</option>{(categories.length ? categories : [...new Set(allTests.map(test => test.category || "Manual"))]).map(value => <option key={value}>{value}</option>)}</select></label>{libraryError && <p role="alert">{libraryError}</p>}</div>
       <div className="library-toolbar"><div className="search-box"><Search size={17} /><input aria-label="Search saved tests" placeholder="Search tests, instructions or issue IDs" value={search} onChange={(event) => setSearch(event.target.value)} /></div><button type="button" onClick={runSuite} disabled={isRunning || totalTests === 0}><Play size={16} />{selectedIds.length ? `Run selected (${selectedIds.length})` : "Run full suite"}</button></div>
-      {totalTests > 0 && <div className="library-selection-toolbar"><span role="status">{selectedIds.length} selected</span><div className="library-selection-actions">{selectedIds.length < totalTests && <button className="secondary-button" type="button" disabled={isDeletingTests} onClick={() => setSelectedIds(allTestIds)}>Select all {totalTests} tests</button>}{selectedIds.length > 0 && <><button className="secondary-button" type="button" disabled={isDeletingTests} onClick={() => setSelectedIds([])}>Clear selection</button><button className="danger-button" type="button" disabled={isDeletingTests || isRunning} onClick={requestBulkDelete}><Trash2 size={16} />Delete selected ({selectedIds.length})</button></>}</div></div>}
+      {totalTests > 0 && <div className="library-selection-toolbar"><span role="status">{selectedIds.length} selected</span><div className="library-selection-actions">{selectedIds.length < totalTests && <button className="secondary-button" type="button" disabled={isDeletingTests} onClick={onSelectAll}>Select all {totalTests} tests</button>}{selectedIds.length > 0 && <><button className="secondary-button" type="button" disabled={isDeletingTests} onClick={() => setSelectedIds([])}>Clear selection</button><button className="danger-button" type="button" disabled={isDeletingTests || isRunning} onClick={requestBulkDelete}><Trash2 size={16} />Delete selected ({selectedIds.length})</button></>}</div></div>}
       {tests.length === 0 ? <EmptyState icon={BookOpenCheck} title={search ? "No matching tests" : "No saved tests"} description={search ? "Try a different search term." : "Create and save a scenario from the Test Runner."} action={!search && <button type="button" onClick={createTest}><Plus size={16} />Create first test</button>} /> : <div className="test-table">
         <div className="test-row test-table-head"><input type="checkbox" aria-label="Select all visible tests" checked={allVisibleSelected} ref={(input) => { if (input) input.indeterminate = selectedVisibleCount > 0 && !allVisibleSelected; }} onChange={toggleAll} disabled={isDeletingTests} /><span>Test</span><span>Website</span><span>Runs</span><span>Actions</span></div>
         {tests.map((test) => <article className="test-row" key={test.id}>
@@ -984,10 +1006,15 @@ function TestLibrary({ tests: allTests, totalTests, allTestIds, search, setSearc
       </div>}
     </section>
     <ScheduleControls selectedIds={selectedIds} tests={allTests} />
+    <CollectionPager page={page} kind="test" />
   </>;
 }
 
-function RunHistory({ runs, totalExecutions, filter, setFilter, selectedRun, setSelectedRun, loadRunDetail, refresh }) {
+function RunHistory(props) {
+  return <><RunHistoryContents {...props} /><CollectionPager page={props.page} kind="run" /></>;
+}
+
+function RunHistoryContents({ runs, totalExecutions, filter, setFilter, selectedRun, setSelectedRun, loadRunDetail, refresh }) {
   return <><PageHeader eyebrow="Execution evidence" title="Run History" description={`${totalExecutions ?? "..."} recorded executions. Browse the most recent runs below.`} action={<button className="secondary-button" type="button" onClick={refresh}><RefreshCw size={16} />Refresh</button>} /><div className="history-layout"><section className="surface history-browser"><div className="filter-tabs" role="tablist" aria-label="Filter runs">{["all", "passed", "failed", "flaky", "healed"].map((option) => <button className={filter === option ? "active" : ""} type="button" key={option} onClick={() => setFilter(option)}>{option}</button>)}</div>{runs.length === 0 ? <EmptyState icon={History} title="No runs in this view" description="Execute a test or choose another status filter." /> : <div className="history-list">{runs.slice(0, 30).map((run) => <button className={`history-item ${selectedRun?.id === run.id ? "selected-history-item" : ""}`} type="button" key={run.id} onClick={() => loadRunDetail(run.id)}><span className={`run-marker ${run.status}`}><StatusIcon status={run.status} /></span><div className="history-copy"><strong>{new Date(run.savedAt).toLocaleString()}</strong><span>{formatDuration(run.durationMs)}<i />{run.runCount} run{run.runCount === 1 ? "" : "s"}<i />{formatCost(run.totalCostUsd)}</span></div><div className="history-badges"><StatusBadge status={run.status} />{run.wasHealed && <span className="healed-label"><WandSparkles size={12} />Healed</span>}</div><ChevronRight size={17} /></button>)}</div>}</section><section className="surface history-detail"><div className="surface-header"><div><h2>Run details</h2><p>{selectedRun ? new Date(selectedRun.savedAt).toLocaleString() : "Select a run to inspect"}</p></div>{selectedRun && <button className="icon-button" type="button" title="Close details" aria-label="Close details" onClick={() => setSelectedRun(null)}><X size={18} /></button>}</div>{selectedRun ? <ResultInspector key={selectedRun.id} result={selectedRun.result || selectedRun} runId={selectedRun.id} compact /> : <EmptyState icon={FileSearch} title="Choose a run" description="Select a run from the list to inspect its steps and evidence." />}</section></div></>;
 }
 

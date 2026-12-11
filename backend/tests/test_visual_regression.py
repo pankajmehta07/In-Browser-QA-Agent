@@ -20,6 +20,20 @@ def test_compare_png_detects_changed_and_incompatible_screens():
     assert compare_png(png("red"), output.getvalue())["status"] == "incompatible"
 
 
+@pytest.mark.parametrize('color,changed', [((25, 25, 25), 0), ((26, 0, 0), 16), ((0, 26, 0), 16), ((0, 0, 26), 16)])
+def test_pixel_threshold_is_strict_and_checks_every_rgb_channel(color, changed):
+    result = compare_png(png('black'), png(color))
+    assert result['changedPixels'] == changed
+
+
+def test_alpha_only_changes_preserve_existing_rgb_comparison_semantics():
+    def rgba(alpha):
+        output = BytesIO()
+        Image.new('RGBA', (4, 4), (100, 100, 100, alpha)).save(output, format='PNG')
+        return output.getvalue()
+    assert compare_png(rgba(0), rgba(255))['changedPixels'] == 0
+
+
 @pytest.mark.asyncio
 async def test_visual_baseline_is_created_then_compared(tmp_path):
     class Page:

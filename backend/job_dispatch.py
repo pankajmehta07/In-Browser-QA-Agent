@@ -1,5 +1,6 @@
 import re
 import httpx
+from backend.browser_runtime import reuse_browser
 
 from backend.instructions import RECHECKS
 from backend.instructions import validate_steps
@@ -55,6 +56,7 @@ def render_steps(steps):
     return "\n".join(phrases.get(step["action"], lambda step: f'{step["action"]}: {step.get("target", step.get("value", ""))}.')(step) for step in steps)
 
 
+@reuse_browser
 async def dispatch_job(kind, input_data, store, *, analyzer=analyze_site,
                        scenario_executor=execute_scenario, suite_executor=execute_suite,
                        workflow_builder=None, ai_service=None, page_agent_service=None):

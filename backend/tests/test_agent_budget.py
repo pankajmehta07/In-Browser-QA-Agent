@@ -45,6 +45,6 @@ async def test_shared_ai_reserves_before_concurrent_provider_calls(monkeypatch):
             "usage": {"prompt_tokens": 10, "completion_tokens": 10}})
     ai = AiService(MemoryStore(), api_key="test", transport=httpx.MockTransport(provider))
     schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
-    results = await asyncio.gather(*(ai.generate("connection", {"request": "ok"}, schema, output_limit=100) for _ in range(5)), return_exceptions=True)
+    results = await asyncio.gather(*(ai.generate("connection", {"request": "ok", "requestId": index}, schema, output_limit=100) for index in range(5)), return_exceptions=True)
     assert len(calls) == 1
     assert len([r for r in results if isinstance(r, ValueError)]) == 4

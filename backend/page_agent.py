@@ -518,21 +518,19 @@ class PageAgentService:
         import copy
         session = copy.deepcopy(session)
         from backend.agent_outcome import session_outcome
-        from backend.agent_feedback import feedback_digest, attach_trial
+        from backend.agent_feedback import feedback_digest, attach_trials
         for case in session.get('cases', []):
             case['feedbackDigest'] = feedback_digest(case)
         if session.get("agentVersion") == 4:
             return await self.native_agent().get(session_id)
         if session.get("agentVersion") in {2, 3}:
-            for case in session.get("cases", []):
-                await attach_trial(self.store, session, case)
+            await attach_trials(self.store, session, session.get("cases", []))
             if session.get('agentVersion') == 3:
                 from backend.agent_outcome import refresh_objectives
                 refresh_objectives(session)
             session['outcome'] = session_outcome(session)
             return session
-        for case in session.get("cases", []):
-            await attach_trial(self.store, session, case)
+        await attach_trials(self.store, session, session.get("cases", []))
         await self._apply_interaction_profile(session)
         # Old conversations gain field-level guidance without an AI call or a database migration.
         for case in session.get("cases", []):
@@ -560,6 +558,8 @@ class PageAgentService:
                     control["confirmationTemplate"] = rule["template"]
 
     async def list(self):
+        if hasattr(self.store, 'list_agent_summaries'):
+            return await self.store.list_agent_summaries(100)
         sessions = await self.store.list_records("page_agent", 100)
         return [{**{key: session.get(key) for key in ("id", "goal", "targetUrl", "status", "updatedAt", "createdAt", "agentVersion", "useSavedSession")},
                  "draftCount": len(session.get("cases", []))}

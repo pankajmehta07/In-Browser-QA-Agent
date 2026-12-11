@@ -163,6 +163,8 @@ class NativeCliAgent:
             'pending': None, 'pendingAction': None, 'nativeActions': [], 'actionCount': 0, 'options': settings,
             'useSavedSession': False}
         event(row, 'user', goal.strip())
+        from backend.job_scopes import origin_scope
+        row['executionScopes'] = [origin_scope(target)]
         event(row, 'agent', 'Native CLI mode uses the existing proposer, stronger judge and fresh-page execution loop. Every interaction plan requires approval.')
         await self.store.put_record('page_agent', row['id'], row)
         return row

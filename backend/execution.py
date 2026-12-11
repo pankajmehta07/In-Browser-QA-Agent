@@ -1,5 +1,6 @@
 import re
 import uuid
+from backend.browser_runtime import reuse_browser
 from urllib.parse import urlsplit
 
 from backend.ai_parser import parse_with_fallback
@@ -59,6 +60,7 @@ def explain_failure(result):
     }
 
 
+@reuse_browser
 async def execute_scenario(input_data, store, *, runner=run_structured_test, parser=parse_with_fallback, reviewed_test=None):
     test = reviewed_test
     if input_data.get("testId"):
@@ -150,14 +152,16 @@ async def execute_scenario(input_data, store, *, runner=run_structured_test, par
     return {**final, "savedRunId": saved["id"]}
 
 
+@reuse_browser
 async def execute_suite(input_data, store, *, runner=run_structured_test, parser=parse_with_fallback):
-    available = await store.list_records("test", 1000)
+    catalog = hasattr(store, 'test_catalog')
+    available = await store.test_catalog() if catalog else await store.list_records("test", 1000)
     ids = input_data.get("testIds") or [item["id"] for item in available]
     if not ids:
         raise ValueError("No saved tests selected.")
     results = []
     for test_id in ids:
-        test = next((item for item in available if item["id"] == test_id), None)
+        test = await store.get_record('test', test_id) if catalog else next((item for item in available if item["id"] == test_id), None)
         if test is None:
             results.append({"id": test_id, "name": "Removed test", "status": "blocked", "errorMessage": "Saved test is no longer available."})
             continue

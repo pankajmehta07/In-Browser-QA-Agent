@@ -9,6 +9,7 @@ import { LegacyDraftTrial } from "./LegacyDraftTrial.jsx";
 import { matchingConversations } from "./conversationMatching.js";
 import { NativeCliEvidence, NativeCliReview } from "./NativeCliPanel.jsx";
 import { SessionOutcome } from './SessionOutcome.jsx';
+import { pollSession } from './sessionPolling.js';
 
 const DEMO_URL = "http://127.0.0.1:5173/";
 const STEP_ACTIONS = ["goto", "click", "confirm_click", "type", "clear", "select", "set_range", "check", "uncheck", "press", "press_escape", "hover", "double_click", "check_visible", "check_hidden", "check_text", "check_contains", "check_value", "check_enabled", "check_disabled", "check_checked", "check_unchecked", "check_valid", "check_invalid", "wait_for"];
@@ -185,14 +186,14 @@ export function PageAgent({ initialSessionId, initialAdaptiveGoal, onPublished, 
   }, [initialAdaptiveGoal]);
   useEffect(() => {
     if (!session?.id || !["queued", "running", "waiting_for_provider"].includes(session.status)) return undefined;
-    const timer = window.setInterval(async () => {
-      try {
-        const latest = await apiRequest(`/agent/sessions/${session.id}`);
+    return pollSession({
+      load: signal => apiRequest(`/agent/sessions/${session.id}`, { signal }),
+      onUpdate: latest => {
         setSession(current => current?.id === latest.id ? latest : current);
         if (!["queued", "running", "waiting_for_provider"].includes(latest.status)) refreshList();
-      } catch (failure) { setError(failure.message); }
-    }, 1500);
-    return () => window.clearInterval(timer);
+      },
+      onError: failure => setError(failure.message),
+    });
   }, [session?.id, session?.status, refreshList]);
 
   async function selectSession(id) {
