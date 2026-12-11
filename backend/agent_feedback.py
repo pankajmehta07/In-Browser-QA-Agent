@@ -103,7 +103,7 @@ async def refine_draft(agent, session):
     history = [*case.get('revisionHistory', []), {**prior, 'feedback': request['feedback']}]
     for key in ('lastRun', 'lastDraftRun', 'runStatus', 'activeRunId', 'savedTestId', 'critic'):
         case.pop(key, None)
-    case.update(updated, revisionHistory=history, revision=len(history) + 1, status='needs_review')
+    case.update({**updated, 'id': request['caseId']}, revisionHistory=history, revision=len(history) + 1, status='needs_review')
     notice = 'This revision has not been run or published.'
     case.setdefault('warnings', []).append({'code': 'revised_draft', 'message': notice} if session.get('agentVersion') == 2 else notice)
     session.pop('draftRefinement', None)
