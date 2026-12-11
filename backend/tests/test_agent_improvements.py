@@ -86,6 +86,7 @@ async def test_legacy_feedback_is_queued_revision_bound_and_never_updates_publis
     done = await service.advance(row['id'])
     assert done['status'] == 'completed', done.get('error')
     draft = done['cases'][0]
+    assert draft['id'] == 'one'
     assert draft['name'] == 'Login smoke revised'
     assert not draft.get('savedTestId')
     assert all(isinstance(warning, str) for warning in draft['warnings'])
