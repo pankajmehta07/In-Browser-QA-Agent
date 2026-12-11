@@ -134,6 +134,9 @@ async def test_dashboard_cors_applies_to_native_and_proxied_routes():
 @pytest.mark.asyncio
 async def test_local_run_and_test_reads_use_postgres_without_worker():
     class FakeStore:
+        async def get_record(self, kind, identity):
+            return next((item for item in await self.list_records(kind, 1000) if item['id'] == identity), None)
+
         async def list_records(self, kind, limit):
             return {
                 "run": [{"id": "run-1", "status": "passed"}],

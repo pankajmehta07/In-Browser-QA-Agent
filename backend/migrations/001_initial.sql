@@ -13,6 +13,12 @@ CREATE TABLE IF NOT EXISTS records (
 );
 CREATE INDEX IF NOT EXISTS records_by_kind ON records(team_id, kind, created_at DESC);
 CREATE INDEX IF NOT EXISTS records_by_status ON records(team_id, kind, status);
+CREATE TABLE IF NOT EXISTS agent_snapshots (
+  team_id text NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  session_id text NOT NULL, snapshot_id text NOT NULL, data jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(team_id,session_id,snapshot_id)
+);
 CREATE TABLE IF NOT EXISTS test_revisions (
   team_id text NOT NULL REFERENCES teams(id), test_id text NOT NULL, revision integer NOT NULL,
   data jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),

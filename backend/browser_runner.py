@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from backend.browser_runtime import browser_session
 
 from backend.instructions import RECHECKS, validate_steps
 from backend.paths import data_root
@@ -372,8 +373,7 @@ async def run_structured_test(steps, *, target_url, headless=None, variant="orig
     result = {"status": "passed", "targetUrl": target_url, "usedSavedSession": use_saved_session,
               "startedAt": started.isoformat(), "generatedSteps": steps, "steps": log,
               "visual": None, "accessibility": {"initial": [], "final": []}}
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=headless, slow_mo=max(0, min(2000, float(os.getenv("QA_SLOW_MO", "0")))))
+    async with browser_session(headless=headless, slow_mo=max(0, min(2000, float(os.getenv("QA_SLOW_MO", "0"))))) as browser:
         context = await browser.new_context(storage_state=storage_state if use_saved_session else None)
         await protect_context(context, target_url)
         page = await context.new_page()
@@ -464,7 +464,7 @@ async def run_structured_test(steps, *, target_url, headless=None, variant="orig
                     await context.tracing.stop()
             except Exception:
                 pass
-            await browser.close()
+            await context.close()
     finished = datetime.now(timezone.utc)
     result.update(finishedAt=finished.isoformat(), durationMs=round((time.monotonic() - start_tick) * 1000))
     return result

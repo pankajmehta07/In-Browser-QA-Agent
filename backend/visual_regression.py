@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
@@ -18,7 +19,9 @@ def compare_png(baseline, current):
         if base.size != now.size:
             return {"status": "incompatible", "changedPixels": None, "changedPercent": None, "diff": None}
         difference = ImageChops.difference(base, now).convert("RGB")
-        pixels = sum(any(channel > 25 for channel in pixel) for pixel in difference.get_flattened_data())
+        red, green, blue = difference.split()
+        maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        pixels = sum(maximum.histogram()[26:])
         percent = round(100 * pixels / (base.width * base.height), 2)
         output = BytesIO()
         difference.save(output, format="PNG")
@@ -57,7 +60,7 @@ async def check_visual(page, *, test_id, target_url, variant="original", directo
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     if metadata.get("targetUrl") != target_url or not baseline.is_file():
         return {"status": "incompatible", "reason": "The saved test URL or baseline changed. Create a new visual baseline.", **urls}
-    comparison = compare_png(baseline.read_bytes(), current)
+    comparison = await asyncio.to_thread(lambda: compare_png(baseline.read_bytes(), current))
     if comparison["status"] == "incompatible":
         return {"status": "incompatible", "reason": "The screenshot dimensions changed.", **urls}
     diff_name = f"{key}-{uuid.uuid4()}-diff.png"

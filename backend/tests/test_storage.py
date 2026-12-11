@@ -9,6 +9,58 @@ from backend.storage import RecordStore
 
 
 @pytest.mark.asyncio
+async def test_batched_records_and_agent_projections_preserve_scope():
+    import time
+    url = os.getenv('QA_TEST_DATABASE_URL')
+    if not url:
+        pytest.skip('Set QA_TEST_DATABASE_URL to an isolated PostgreSQL database.')
+    store = RecordStore(database_url=url, team_id=f'pytest-{uuid.uuid4()}')
+    other = RecordStore(database_url=url, team_id=f'pytest-{uuid.uuid4()}')
+    try:
+        await store.initialize()
+        now = time.time()
+        base = {'id': 'due', 'agentVersion': 3, 'status': 'waiting_for_provider', 'goal': 'Test search',
+            'retryAt': now - 1, 'graph': {'large': 'never returned'}, 'cases': [{'id': 'c'}]}
+        await store.put_record('page_agent', 'due', base)
+        await store.put_record('page_agent', 'future', {**base, 'id': 'future', 'retryAt': now + 300})
+        await store.put_record('page_agent', 'invalid', {**base, 'id': 'invalid', 'retryAt': 'bad'})
+        await other.put_record('page_agent', 'other', {**base, 'id': 'other'})
+        assert await store.get_records('page_agent', []) == {}
+        rows = await store.get_records('page_agent', ['due', 'due', 'missing', 'other'])
+        assert rows == {'due': base}
+        due = await store.due_agent_sessions(now)
+        assert [row['id'] for row in due] == ['due']
+        assert 'graph' not in due[0] and 'cases' not in due[0]
+        summaries = await store.list_agent_summaries()
+        assert len(summaries) == 3
+        assert all(row['draftCount'] == 1 and 'graph' not in row and 'cases' not in row for row in summaries)
+        session = {**base, 'controls': [{'id': 'c'}], 'graph': {'states': [{'id': 'state', 'controls': [{'id': 'c'}]}]}}
+        await store.put_record('page_agent', 'due', session)
+        assert await store.get_record('page_agent', 'due') == session
+        assert (await store.get_records('page_agent', ['due']))['due'] == session
+        from backend.agent_state import AgentState
+        async with AgentState(store).transaction('due') as transaction:
+            assert await transaction.get('page_agent', 'due') == session
+        for identity, day in [('today-one', '2026-12-11'), ('today-two', '2026-12-11'), ('yesterday', '2026-12-10')]:
+            await store.put_record('ai_usage', identity, {'createdAt': day + 'T00:00:00Z', 'task': 'workflow',
+                'model': 'test', 'inputTokens': 10, 'outputTokens': 5, 'budgetTokens': 15, 'audioSeconds': 1.5})
+        assert await store.ai_usage_totals('2026-12-11') == [{'task': 'workflow', 'model': 'test', 'requests': 2,
+            'inputTokens': 20, 'outputTokens': 10, 'budgetTokens': 30, 'audioSeconds': 3.0}]
+        await store.put_record('job', 'older-run', {'id': 'older-run', 'kind': 'run', 'status': 'queued'})
+        await store.put_record('job', 'new-workflow', {'id': 'new-workflow', 'kind': 'workflow', 'status': 'queued'})
+        assert (await store.claim_job(kinds=['workflow', 'summary']))['id'] == 'new-workflow'
+        assert (await store.get_record('job', 'older-run'))['status'] == 'queued'
+        assert (await store.claim_job(kinds=['run', 'suite', 'page_agent', 'scan']))['id'] == 'older-run'
+        assert await store.claim_job(kinds=[]) is None
+    finally:
+        for instance in (store, other):
+            pool = await instance._pool()
+            await pool.execute('DELETE FROM records WHERE team_id=$1', instance.team_id)
+            await pool.execute('DELETE FROM teams WHERE id=$1', instance.team_id)
+            await instance.close()
+
+
+@pytest.mark.asyncio
 async def test_postgres_records_revisions_and_metrics():
     url = os.getenv("QA_TEST_DATABASE_URL")
     if not url:

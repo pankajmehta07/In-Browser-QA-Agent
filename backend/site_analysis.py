@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from collections import deque
 import time
 import uuid
 from datetime import datetime, timezone
@@ -155,7 +156,8 @@ async def analyze_site(requested_url, *, mode="passive", max_pages=25, max_depth
     issues, pages, inventory, excluded = [], [], [], []
     analysis_evidence, blocked = [], []
     evidence_omitted = 0
-    pending = [(target, 0)]
+    pending = deque([(target, 0)])
+    queued = {target}
     seen = set()
     limitations = [f"Passive checks inspect up to {max_pages} same-origin pages within depth {max_depth}.",
                    "Business rules, authenticated journeys, hidden states, and data correctness require manual or scripted tests.",
@@ -200,7 +202,8 @@ async def analyze_site(requested_url, *, mode="passive", max_pages=25, max_depth
         deadline = time.monotonic() + 600
         try:
             while pending and len(pages) < max_pages and time.monotonic() < deadline:
-                url, depth = pending.pop(0)
+                url, depth = pending.popleft()
+                queued.discard(url)
                 if url in seen:
                     continue
                 seen.add(url)
@@ -260,8 +263,9 @@ async def analyze_site(requested_url, *, mode="passive", max_pages=25, max_depth
                     try:
                         next_url = normalize_target_url(link)
                         if urlsplit(next_url).netloc == urlsplit(origin).netloc and not re.search(r"logout|signout|delete|remove", urlsplit(next_url).path, re.I):
-                            if next_url not in seen and next_url not in [entry[0] for entry in pending] and len(pending) < 500:
+                            if next_url not in seen and next_url not in queued and len(pending) < 500:
                                 pending.append((next_url, depth + 1))
+                                queued.add(next_url)
                     except ValueError:
                         pass
                 if not title.strip():

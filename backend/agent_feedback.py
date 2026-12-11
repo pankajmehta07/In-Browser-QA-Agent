@@ -113,7 +113,42 @@ async def refine_draft(agent, session):
 
 
 async def attach_trial(store, session, case):
-    last = await store.get_record('agent_draft_status', session['id'] + ':' + case['id'])
+    await attach_trials(store, session, [case])
+
+
+async def _records(store, kind, ids):
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return {}
+    if hasattr(store, 'get_records'):
+        return await store.get_records(kind, ids)
+    records = {}
+    for identity in ids:
+        record = await store.get_record(kind, identity)
+        if record is not None:
+            records[identity] = record
+    return records
+
+
+async def attach_trials(store, session, cases):
+    statuses = await _records(store, 'agent_draft_status', [session['id'] + ':' + case['id'] for case in cases])
+    matching = []
+    for case in cases:
+        last = statuses.get(session['id'] + ':' + case['id'])
+        if not last:
+            continue
+        fingerprint = last.get('feedbackDigest')
+        if (fingerprint and fingerprint != feedback_digest(case)) or (not fingerprint and case.get('revision', 1) > 1):
+            case.pop('lastDraftRun', None)
+            case.pop('draftTrialResult', None)
+            continue
+        matching.append((case, last))
+    jobs = await _records(store, 'job', [last['id'] for _, last in matching])
+    for case, last in matching:
+        _attach_trial(case, last, jobs.get(last['id']))
+
+
+def _attach_trial(case, last, job):
     if not last: return
     fingerprint = last.get('feedbackDigest')
     if (fingerprint and fingerprint != feedback_digest(case)) or (not fingerprint and case.get('revision', 1) > 1):
@@ -121,7 +156,6 @@ async def attach_trial(store, session, case):
         case.pop('draftTrialResult', None)
         return
     case['lastDraftRun'] = copy.deepcopy(last)
-    job = await store.get_record('job', last['id'])
     if job:
         case['lastDraftRun']['jobStatus'] = job['status']
         if job['status'] == 'completed' and isinstance(job.get('result'), dict):

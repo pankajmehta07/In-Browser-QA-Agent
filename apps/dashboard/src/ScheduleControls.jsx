@@ -10,12 +10,14 @@ export function ScheduleControls({ selectedIds, tests }) {
   const [intervalMinutes, setIntervalMinutes] = useState(1440);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [catalog, setCatalog] = useState([]);
 
   async function refresh() { setSchedules(await apiRequest("/schedules")); }
   useEffect(() => {
     apiRequest("/session").then(session => {
       if (session.role !== "owner") return;
       setOwner(true);
+      apiRequest('/tests?catalog=true').then(result => setCatalog(Array.isArray(result) ? result : result.items || [])).catch(() => {});
       return refresh();
     }).catch(() => {});
   }, []);
@@ -35,7 +37,7 @@ export function ScheduleControls({ selectedIds, tests }) {
       setName("");
     });
   }
-  const labels = new Map(tests.map(test => [test.id, test.name]));
+  const labels = new Map([...catalog, ...tests].map(test => [test.id, test.name]));
   return <section className="schedule-section" aria-label="Scheduled suites">
     <div className="schedule-heading"><div><Clock3 size={19} /><h2>Scheduled suites</h2></div><button type="button" className="icon-button" aria-label="Refresh schedules" title="Refresh schedules" onClick={() => change(async () => {})} disabled={busy}><RefreshCw size={16} /></button></div>
     <form className="schedule-create" onSubmit={create}>
