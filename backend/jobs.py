@@ -77,7 +77,7 @@ class JobService:
             return
         for session in await self.store.list_records("page_agent", 1000):
             retry_at = session.get("retryAt")
-            if (session.get("agentVersion") not in {2, 3} or session.get("status") != "waiting_for_provider"
+            if ((session.get("agentVersion") not in {2, 3} and not session.get('draftRefinement')) or session.get("status") != "waiting_for_provider"
                     or not isinstance(retry_at, (int, float)) or not math.isfinite(retry_at) or retry_at > time.time()):
                 continue
             lease = await self.store.get_record("agent_lease", session["id"])

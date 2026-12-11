@@ -260,6 +260,8 @@ class GeneralizedAgent:
             session["status"] = "running"
             if session.get("inFlightAction"):
                 self.question(session, "An earlier interaction has an uncertain outcome. Inspect the website; choose stop or acknowledge to re-observe without replaying it.", "uncertain", options=["stop", "acknowledge"])
+            elif session.get("draftRefinement"):
+                await self.refine_draft(session)
             elif session["stage"] == "explore":
                 await self.explore(session)
             batches = 0
@@ -289,6 +291,10 @@ class GeneralizedAgent:
             pulse.cancel(); await asyncio.gather(pulse, return_exceptions=True)
             await self.state.renew(identity, owner, release=True)
             _owner.reset(owner_token)
+
+    async def refine_draft(self, session):
+        from backend.agent_feedback import refine_draft
+        await refine_draft(self, session)
 
     async def explore(self, session):
         remaining = session['options']['timeoutSeconds'] - session.get('explorationElapsed', 0)
