@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from backend.agent_browser import BrowserObserver
+from backend.paths import data_root
 from backend.agent_contracts import digest, public_url
 from backend.agent_grounding import ASSERTIONS, controls_by_ref, validate_draft, redacted, validate_restoration, restoration_steps, requires_record_ownership
 
@@ -73,7 +74,7 @@ async def execute_grounded(test, input_data, store):
         async with BrowserObserver(target, storage_state=saved, read_posts=plan.get("readPostPaths", []), readonly=not plan["allowWrites"],
             headless=os.getenv("QA_HEADLESS", "false").lower() in {"true", "1", "yes"}) as browser:
             async def capture(phase, entry):
-                directory = Path(__file__).resolve().parent.parent / "server" / "data" / "screenshots"
+                directory = data_root() / 'screenshots'
                 directory.mkdir(parents=True, exist_ok=True)
                 filename = "agent-v2-failure-" + uuid.uuid4().hex + ".png"
                 try:

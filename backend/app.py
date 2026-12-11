@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
+from backend.paths import ROOT, load_environment, artifact_paths
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
@@ -28,8 +28,7 @@ from backend.page_agent import PageAgentService
 from backend.workbook_import import parse_workbook
 
 
-ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / "server" / ".env")
+load_environment(ROOT)
 LOCAL_ORIGIN = re.compile(r"^http://(?:127\.0\.0\.1|localhost):\d+$")
 DEMO_URL = "http://127.0.0.1:5173/"
 
@@ -245,11 +244,10 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
         suffix = extensions.get(artifact_type)
         if not suffix or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,180}", file_name) or not file_name.endswith(suffix):
             return api_error("NOT_FOUND", "Artifact not found.", 404)
-        directory = (ROOT / "server" / "data" / artifact_type).resolve()
-        path = (directory / file_name).resolve()
-        if path.parent != directory or not path.is_file():
-            return api_error("NOT_FOUND", "Artifact not found.", 404)
-        return FileResponse(path)
+        for path in artifact_paths(artifact_type, file_name, ROOT):
+            if path.is_file():
+                return FileResponse(path)
+        return api_error("NOT_FOUND", "Artifact not found.", 404)
 
     @app.get("/screenshots/{file_name}")
     async def read_screenshot(file_name: str):
@@ -601,7 +599,8 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
         for test_id in deleted_ids:
             for variant in ("original", "changed", "flaky"):
                 for suffix in ("-baseline.png", ".json"):
-                    (ROOT / "server" / "data" / "visual" / f"{test_id}-{variant}{suffix}").unlink(missing_ok=True)
+                    for path in artifact_paths('visual', f'{test_id}-{variant}{suffix}', ROOT):
+                        path.unlink(missing_ok=True)
         return {"status": "passed", "deletedIds": deleted_ids, "deletedCount": len(deleted_ids)}
 
     @app.put("/tests/{test_id}")
@@ -623,7 +622,8 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
                 or existing.get("variant") != data["variant"] or existing.get("visual") != data["visual"]):
             for variant in {existing.get("variant", "original"), data["variant"]}:
                 for name in (f"{test_id}-{variant}-baseline.png", f"{test_id}-{variant}.json"):
-                    (ROOT / "server" / "data" / "visual" / name).unlink(missing_ok=True)
+                    for path in artifact_paths('visual', name, ROOT):
+                        path.unlink(missing_ok=True)
         return saved
 
     @app.delete("/tests/{test_id}/visual-baseline")
@@ -639,7 +639,8 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
         if variant not in ("original", "changed", "flaky"):
             return api_error("INVALID_VISUAL_KEY", "Invalid visual baseline key.")
         for name in (f"{test_id}-{variant}-baseline.png", f"{test_id}-{variant}.json"):
-            (ROOT / "server" / "data" / "visual" / name).unlink(missing_ok=True)
+            for path in artifact_paths('visual', name, ROOT):
+                path.unlink(missing_ok=True)
         return {"status": "passed"}
 
     @app.post("/tests/{test_id}/duplicate", status_code=201)

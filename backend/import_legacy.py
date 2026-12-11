@@ -7,9 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.storage import RecordStore
+from backend.paths import data_root, data_roots
 
 
-DATA = Path(__file__).resolve().parent.parent / "server" / "data"
+DATA = data_root()
 FILES = ("tests.json", "runs.json", "approvals.json", "run-metrics.json", "qa-imports.json")
 METRIC_KEYS = ("totalExecutions", "passedExecutions", "failedExecutions", "flakyExecutions", "healedExecutions")
 
@@ -39,8 +40,9 @@ def _read_json(path, default):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
-async def import_legacy(data_dir=DATA, store=None):
-    data_dir = Path(data_dir)
+async def import_legacy(data_dir=None, store=None):
+    data_dir = Path(data_dir) if data_dir is not None else next(
+        (path for path in data_roots() if any((path / name).is_file() for name in FILES)), DATA)
     store = store or RecordStore()
     await store.initialize()
     try:

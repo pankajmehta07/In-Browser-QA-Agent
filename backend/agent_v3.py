@@ -19,6 +19,7 @@ from backend.agent_v3_browser import AdaptiveBrowser
 from backend.agent_v3_contracts import AdaptiveOptions, ControlIntent, DraftRefinement, Proposal, RuntimeBinding, TestIntent, exact_origin, intent_digest
 from backend.agent_v3_policy import action_reason
 from backend.agent_frontier import frontier, branch_depth, state_by_id
+from backend.paths import data_root
 from backend.target_policy import assert_target_allowed
 
 
@@ -537,7 +538,7 @@ class AdaptiveAgent(GeneralizedAgent):
     async def failure_evidence(browser, result):
         if not hasattr(browser, "page"):
             return
-        path = Path(__file__).resolve().parent.parent / "server" / "data" / "screenshots"
+        path = data_root() / 'screenshots'
         path.mkdir(parents=True, exist_ok=True)
         name = "agent-v3-" + uuid.uuid4().hex + ".png"
         try:

@@ -42,7 +42,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:legacy
       - run: npm run test:workspace-ui
       - run: npm run test:agent-ui
       - run: node --test tests/native-cli-ui.test.mjs

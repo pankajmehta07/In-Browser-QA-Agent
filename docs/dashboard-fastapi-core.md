@@ -38,7 +38,7 @@ Vite uses port 5174, or reports the next free port. `DASHBOARD_OPERATOR_TOKEN`
 must already be present in this terminal's environment; it is not a `VITE_`
 variable. Never put the token in the command line, committed files, URL, frontend
 source, browser storage, or a `VITE_*` variable. Vite doesn't automatically load
-`server/.env` or the Python service's environment. Set `VITE_API_URL` only to a
+`.env` or the Python service's environment. Set `VITE_API_URL` only to a
 trusted same-origin gateway prefix, normally leave it unset (`/api`).
 
 To return to the unchanged Express UI, clear the mode variable and restart Vite:

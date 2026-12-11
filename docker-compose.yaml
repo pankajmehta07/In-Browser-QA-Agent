@@ -24,27 +24,45 @@ services:
     networks:
       - qa-network
 
-  server:
+  api:
     build:
       context: .
-      dockerfile: Dockerfile.server
+      dockerfile: deploy/Dockerfile.prototype
     ports:
       - "4000:4000"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      NODE_ENV: development
-      PORT: 4000
+      DATABASE_URL: ${PROTOTYPE_DATABASE_URL:-postgresql://browserqa:${PROTOTYPE_POSTGRES_PASSWORD:-browserqa_local}@prototype-db:5432/browserqa}
+      QA_DATA_DIR: /var/lib/browserqa
+      QA_HEADLESS: "true"
+      QA_SLOW_MO: "0"
+      APP_ORIGIN: http://127.0.0.1:5174
       TARGET_APP_URL: http://target-app:5173
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: ${POSTGRES_DB:-qa_agent}
-      DB_USER: ${POSTGRES_USER:-qa_user}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
-      - ./server/data:/app/server/data
+      - ./data:/var/lib/browserqa
+      - ./server/data:/app/server/data:ro
     depends_on:
-      postgres:
+      prototype-db:
         condition: service_healthy
     restart: unless-stopped
+    networks:
+      - qa-network
+
+  prototype-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: browserqa
+      POSTGRES_USER: browserqa
+      POSTGRES_PASSWORD: ${PROTOTYPE_POSTGRES_PASSWORD:-browserqa_local}
+    volumes:
+      - prototype_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U browserqa -d browserqa"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - qa-network
 
@@ -151,6 +169,7 @@ services:
 
 volumes:
   postgres_data:
+  prototype_data:
 
 networks:
   qa-network:

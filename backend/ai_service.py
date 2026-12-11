@@ -115,7 +115,7 @@ class AiService:
     async def generate(self, task, payload, schema, *, model=None, output_limit=1000, validate=None, budget_session=None):
         from backend.agent_state import AgentState
         if not self.api_key:
-            raise ValueError("Add GROQ_API_KEY to server/.env and restart the server to enable AI.")
+            raise ValueError("Add GROQ_API_KEY to .env and restart the server to enable AI.")
         model = model or self.models.get(task, self.models["workflow"])
         cached = await self.store.get_record("ai_cache", self.cache_key(task, model, payload, schema)) if os.getenv("AGENT_EVALUATION_NO_CACHE") != "1" else None
         if cached and cached.get("expires", 0) > time.time():
@@ -161,7 +161,7 @@ class AiService:
 
     async def _generate(self, task, payload, schema, *, model=None, output_limit=1000, validate=None, use_cache=True, on_response=None):
         if not self.api_key:
-            raise ValueError("Add GROQ_API_KEY to server/.env and restart the server to enable AI.")
+            raise ValueError("Add GROQ_API_KEY to .env and restart the server to enable AI.")
         model = model or self.models.get(task, self.models["workflow"])
         cache_id = self.cache_key(task, model, payload, schema)
         cached = await self.store.get_record("ai_cache", cache_id) if use_cache else None

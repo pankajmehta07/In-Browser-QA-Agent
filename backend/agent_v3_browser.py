@@ -13,6 +13,7 @@ from backend.agent_browser import BrowserObserver, INVENTORY, StaleControlError,
 from backend.agent_contracts import digest, public_url
 from backend.agent_grounding import redacted
 from backend.agent_v3_contracts import ControlIntent
+from backend.paths import data_root
 from backend.agent_v3_policy import action_reason, request_reason, scope_object, connection_summary
 from backend.target_policy import assert_public_destination, assert_target_allowed
 
@@ -243,7 +244,7 @@ class AdaptiveBrowser(BrowserObserver):
     async def finish_evidence(self):
         if not self.tracing_active:
             return {"traceUnavailable": "sensitive_execution" if self.trace_sensitive else "trace_not_active"}
-        directory = Path(__file__).resolve().parent.parent / "server" / "data" / "traces"
+        directory = data_root() / 'traces'
         directory.mkdir(parents=True, exist_ok=True)
         name = "agent-v3-" + uuid.uuid4().hex + ".zip"
         await self.context.tracing.stop(path=str(directory / name))

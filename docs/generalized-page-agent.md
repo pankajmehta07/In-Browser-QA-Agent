@@ -25,7 +25,7 @@ npm run dev:dashboard
 
 Use the dashboard URL printed by Vite. A backend already listening on port 4000 must be stopped in its own terminal before restarting; do not start a second copy. Docker Desktop must be running before the compose command.
 
-Configure `GROQ_API_KEY` and the existing model settings privately in `server/.env`. Restart the backend after changing settings. Do not commit secrets. Optional `AGENT_EXPLORE_MODEL`, `AGENT_PLAN_MODEL`, and `AGENT_CRITIC_MODEL` override each role independently. The service checks model availability and a verified strict-schema capability allowlist before generation. Different roles do not necessarily mean different models; the dashboard records the model IDs used. There is no rules fallback in v2 when the provider fails.
+Configure `GROQ_API_KEY` and the existing model settings privately in `.env`. Restart the backend after changing settings. Do not commit secrets. Optional `AGENT_EXPLORE_MODEL`, `AGENT_PLAN_MODEL`, and `AGENT_CRITIC_MODEL` override each role independently. The service checks model availability and a verified strict-schema capability allowlist before generation. Different roles do not necessarily mean different models; the dashboard records the model IDs used. There is no rules fallback in v2 when the provider fails.
 
 ### Token efficiency and rate limits
 
@@ -101,7 +101,7 @@ Start and keep the owned fixture server running:
 npm run agent:benchmark -- serve --port 5198
 ```
 
-The CLI loads private `server/.env` settings without overriding process environment variables. To check provider connectivity and the development conversation path without launching a full experiment, use a bounded smoke run:
+The CLI loads private `.env` settings without overriding process environment variables. To check provider connectivity and the development conversation path without launching a full experiment, use a bounded smoke run:
 
 ```powershell
 npm run agent:benchmark -- run --mode planner_critic --split development --confirm-live --max-trials 1 --max-total-tokens 50000 --output output/evaluation/development-smoke.json

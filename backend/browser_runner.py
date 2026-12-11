@@ -11,10 +11,11 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
 
 from backend.instructions import RECHECKS, validate_steps
+from backend.paths import data_root
 
 
 ROOT = Path(__file__).resolve().parent.parent
-ARTIFACTS = ROOT / "server" / "data"
+ARTIFACTS = data_root()
 
 
 def normalize_target_url(value):
