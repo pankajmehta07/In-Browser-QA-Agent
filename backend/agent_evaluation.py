@@ -20,7 +20,9 @@ FIXTURES = Path(__file__).with_name("evaluation")
 
 def load_evaluation_settings(path=None):
     from dotenv import load_dotenv
-    load_dotenv(path or Path(__file__).resolve().parent.parent / 'server' / '.env', override=False)
+    from backend.paths import load_environment
+    if path: load_dotenv(path, override=False)
+    else: load_environment()
 
 
 def manifest():

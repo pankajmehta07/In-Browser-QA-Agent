@@ -5,9 +5,10 @@ from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageChops
+from backend.paths import data_root, artifact_paths
 
 
-VISUAL_DIR = Path(__file__).resolve().parent.parent / "server" / "data" / "visual"
+VISUAL_DIR = data_root() / 'visual'
 
 
 def compare_png(baseline, current):
@@ -25,18 +26,25 @@ def compare_png(baseline, current):
                 "changedPercent": percent, "diff": output.getvalue()}
 
 
-async def check_visual(page, *, test_id, target_url, variant="original", directory=VISUAL_DIR):
+async def check_visual(page, *, test_id, target_url, variant="original", directory=None):
     try:
         uuid.UUID(test_id)
     except ValueError as error:
         raise ValueError("A saved test ID is required for visual comparison.") from error
     if variant not in ("original", "changed", "flaky"):
         raise ValueError("Invalid visual baseline key.")
-    directory = Path(directory)
+    use_legacy = directory is None
+    directory = Path(directory or VISUAL_DIR)
     directory.mkdir(parents=True, exist_ok=True)
     key = f"{test_id}-{variant}"
     baseline = directory / f"{key}-baseline.png"
     metadata_path = directory / f"{key}.json"
+    if use_legacy and not metadata_path.is_file():
+        for candidate in artifact_paths('visual', f'{key}.json'):
+            if candidate.is_file():
+                metadata_path = candidate
+                baseline = candidate.parent / f'{key}-baseline.png'
+                break
     current_name = f"{key}-{uuid.uuid4()}-current.png"
     current = await page.screenshot(animations="disabled", caret="hide")
     (directory / current_name).write_bytes(current)

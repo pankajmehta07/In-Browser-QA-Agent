@@ -7,6 +7,7 @@ from pathlib import Path
 import asyncpg
 
 from backend.secrets import load_key, seal, unseal
+from backend.paths import encryption_key_path
 
 
 class RecordStore:
@@ -19,7 +20,7 @@ class RecordStore:
 
     async def initialize(self):
         pool = await self._pool()
-        migration = (Path(__file__).resolve().parent.parent / "server" / "migrations" / "001_initial.sql").read_text()
+        migration = (Path(__file__).resolve().parent / "migrations" / "001_initial.sql").read_text(encoding='utf-8')
         async with pool.acquire() as connection:
             await connection.execute("SELECT pg_advisory_lock(845923)")
             try:
@@ -214,8 +215,7 @@ class RecordStore:
         return result != "DELETE 0"
 
     def _secret_key(self):
-        root = Path(__file__).resolve().parent.parent
-        return load_key(root / "server" / "data" / "encryption.key", hosted=bool(os.getenv("OIDC_ISSUER")))
+        return load_key(encryption_key_path(), hosted=bool(os.getenv("OIDC_ISSUER")))
 
     async def put_secret(self, record_id, value):
         encrypted = seal(value, f"{self.team_id}:{record_id}", self._secret_key())

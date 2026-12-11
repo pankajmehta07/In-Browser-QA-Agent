@@ -139,7 +139,7 @@ These repository-relative links describe the inspected baseline. Future implemen
 
 - [Dashboard request helper](../apps/dashboard/src/api.js) and [dashboard consumers](../apps/dashboard/src/main.jsx)
 - [Vite proxy](../apps/dashboard/vite.config.js) and [shared Compose configuration](../docker-compose.yaml)
-- [Express API](../server/src/index.js)
+- Historical Express API: removed from the current tree; retained in Git history.
 - [FastAPI application](../python-services/api/main.py)
 - [Instruction API](../python-services/api/routers/instructions.py), [test API](../python-services/api/routers/tests.py), and [run API](../python-services/api/routers/runs.py)
 - [Approval API](../python-services/api/routers/approvals.py) and [audit API](../python-services/api/routers/audit.py)

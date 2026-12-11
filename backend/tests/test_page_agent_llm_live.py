@@ -17,7 +17,8 @@ from backend.storage import RecordStore
 @pytest.mark.skipif(os.getenv("QA_LIVE_LLM") != "1", reason="uses the configured AI token budget")
 @pytest.mark.asyncio
 async def test_named_page_drafts_real_feature_cases_and_runs_representative_suite(monkeypatch):
-    load_dotenv(Path(__file__).resolve().parents[2] / "server" / ".env")
+    from backend.paths import load_environment
+    load_environment()
     if not os.getenv("GROQ_API_KEY"):
         pytest.skip("No AI provider key configured")
     monkeypatch.setenv("QA_HEADLESS", "true")

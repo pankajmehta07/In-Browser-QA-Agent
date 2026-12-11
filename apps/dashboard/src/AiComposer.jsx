@@ -84,7 +84,7 @@ export function AiComposer({ targetUrl, useSavedSession, onGenerated, disabled }
     {busy && <div className="ai-feedback" role="status"><LoaderCircle size={16} className="spin" />{job ? `Workflow ${job.status}` : "Processing audio"}{job && <button onClick={() => apiRequest(`/jobs/${job.id}`, { method: "DELETE" }).catch(error => setError(error.message))}>Cancel</button>}</div>}
     {error && <p className="ai-error" role="alert">{error}</p>}
     <details className="ai-setup"><summary>AI configuration and usage</summary>
-      <p>{status?.configured ? `${(status.today || []).reduce((total, row) => total + (row.budgetTokens || 0), 0).toLocaleString()} / ${status.dailyBudget.toLocaleString()} tokens reserved today` : "Set GROQ_API_KEY in server/.env and restart the backend."}</p>
+      <p>{status?.configured ? `${(status.today || []).reduce((total, row) => total + (row.budgetTokens || 0), 0).toLocaleString()} / ${status.dailyBudget.toLocaleString()} tokens reserved today` : "Set GROQ_API_KEY in .env and restart the backend."}</p>
       {status?.models && <dl>{Object.entries(status.models).map(([task, model]) => <div key={task}><dt>{task}</dt><dd>{model}</dd></div>)}</dl>}
       <button className="secondary-button" disabled={!status?.configured || busy} onClick={async () => {
         setBusy(true); setError("");

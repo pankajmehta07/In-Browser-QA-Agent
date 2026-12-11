@@ -45,7 +45,7 @@ async def _observe_start(target_url):
 async def infer_steps(prompt):
     key = os.getenv("GROQ_API_KEY")
     if not key:
-        raise ValueError("AI is not configured. Add GROQ_API_KEY to server/.env or write one action per line.")
+        raise ValueError("AI is not configured. Add GROQ_API_KEY to .env or write one action per line.")
     target = normalize_target_url(prompt["targetUrl"])
     observed = await _observe_start(target)
     fields = {"action": {"type": "string", "enum": list(ACTIONS)},

@@ -8,9 +8,10 @@ from playwright.async_api import async_playwright
 
 from backend.target_policy import protect_context
 from backend.login_design import login_form
+from backend.paths import data_root
 
 
-ARTIFACTS = Path(__file__).resolve().parent.parent / "server" / "data" / "screenshots"
+ARTIFACTS = data_root() / 'screenshots'
 WRITE_WORDS = re.compile(r"\b(delete|remove|edit|update|save|submit|confirm|archive|publish|send|invite|pay|purchase|checkout|upload|transfer|logout|log out|sign out)\b", re.I)
 
 

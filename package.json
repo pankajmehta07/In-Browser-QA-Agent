@@ -4,31 +4,30 @@
   "version": "0.1.0",
   "workspaces": [
     "apps/target-app",
-    "apps/dashboard",
-    "server"
+    "apps/dashboard"
   ],
   "scripts": {
     "agent:benchmark": "python -m backend.agent_evaluation",
     "test": "npm run test:unit",
-    "test:native-server": "node --test server/test/*.test.js",
     "dev:target": "npm run dev -w apps/target-app",
     "dev:server": "python -m uvicorn backend.app:app --host 127.0.0.1 --port 4000",
     "test:integration": "playwright test",
     "test:analysis-ui": "node --test tests/site-analysis-ui.test.mjs",
     "db:import": "python -m backend.import_legacy",
     "test:unit": "python -m pytest -c backend/pytest.ini backend/tests",
-    "cli": "python python-services/cli/run.py",
-    "test:native-python": "python -m unittest discover -s python-services/tests -q",
+    "cli": "python -X utf8 python-services/cli/run.py",
+    "test:native-python": "cd python-services && python -X utf8 -m unittest discover -s tests -q",
     "test:python": "python -m pytest -c backend/pytest.ini backend/tests",
     "test:workspace-ui": "node --test tests/workspace-design.test.mjs",
     "test:agent-ui": "node --test tests/agent-v2-ui.test.mjs tests/agent-v3-ui.test.mjs tests/conversation-matching.test.mjs tests/page-agent-outcomes-ui.test.mjs",
-    "test:legacy": "node --test \"server/test/*.test.js\"",
+    "db:migrate-layout": "python -m backend.migrate_layout",
     "dev:native-api": "python -m uvicorn api.main:app --app-dir python-services --host 127.0.0.1 --port 8000",
     "auth:setup": "python -m backend.auth_setup",
     "dev:dashboard": "npm run dev -w apps/dashboard",
     "test:all": "npm run test:unit && npm run test:integration"
   },
   "devDependencies": {
+    "@playwright/test": "1.49.1",
     "tailwindcss": "^4.3.3",
     "@tailwindcss/vite": "^4.3.3"
   }
