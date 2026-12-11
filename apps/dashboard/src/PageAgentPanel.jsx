@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, MessageSquare, Pencil, Play, Plus, RefreshCw, Save, Square } from 'lucide-react';
 import { apiRequest, jsonRequest } from './api.js';
 import VoiceInput from './VoiceInput.jsx';
-import './page-agent.css';
+import './native-page-agent.css';
 
 const active = row => row && ['queued', 'running', 'cancelling'].includes(row.jobStatus);
 const readMemory = key => { try { return sessionStorage.getItem(key) || ''; } catch { return ''; } };

@@ -120,6 +120,25 @@ class ControlBrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(await self.session.page.get_by_role("dialog").count(), 0)
 
+    async def test_click_uses_named_button_instead_of_same_named_heading(self):
+        await self.session.page.set_content('''<h1>Login</h1><button onclick="document.getElementById('result').textContent='Clicked'">Login</button><output id="result" aria-label="Result">Unchanged</output>''')
+        result = await self.run_plan([{'action': 'click', 'target': 'Login'}, {'action': 'check_text', 'target': 'Result', 'value': 'Clicked'}])
+        self.assertEqual(result['status'], 'passed')
+
+    async def test_click_rejects_multiple_named_interactive_controls(self):
+        for controls in ('<button>Login</button><button>Login</button>', '<button>Login</button><a href="/projects">Login</a>'):
+            with self.subTest(controls=controls):
+                await self.session.page.set_content('<h1>Login</h1>' + controls)
+                result = await self.run_plan([{'action': 'click', 'target': 'Login'}])
+                self.assertEqual(result['status'], 'failed')
+                self.assertIn('multiple controls', result['steps'][0]['error'])
+
+    async def test_click_cannot_fall_back_past_a_disabled_named_button(self):
+        await self.session.page.set_content('<h1>Login</h1><button disabled>Login</button>')
+        result = await self.run_plan([{'action': 'click', 'target': 'Login'}])
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('disabled', result['steps'][0]['error'])
+
     async def run_plan(self, steps, *, version=2):
         plan = TestPlan.model_validate({"schema_version": version, "steps": steps})
         return await execute_plan(self.session.page, plan, expected_origin=_origin(self.url))

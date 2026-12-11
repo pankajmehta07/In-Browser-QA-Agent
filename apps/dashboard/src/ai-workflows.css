@@ -1,0 +1,34 @@
+.ai-composer { padding: 22px; border-bottom: 1px solid var(--border, #cddbd6); }
+.ai-heading, .ai-actions, .ai-feedback { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ai-heading { justify-content: space-between; margin-bottom: 14px; }
+.ai-heading h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin: 0; }
+.ai-heading span { font-size: 13px; }
+.ai-composer label { display: block; font-weight: 600; margin-bottom: 8px; }
+.ai-composer textarea { width: 100%; min-height: 100px; resize: vertical; }
+.ai-actions { margin-top: 12px; }
+.ai-feedback, .ai-error { margin-top: 12px; }
+.ai-error { color: #cf5555; overflow-wrap: anywhere; }
+.ai-setup { margin-top: 14px; font-size: 14px; }
+.ai-setup dl div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ai-setup dd { margin: 0; overflow-wrap: anywhere; }
+.scan-conclusion { padding: 24px 0; border-bottom: 1px solid var(--border, #cddbd6); }
+.scan-conclusion h2 { font-size: 22px; }
+.scan-conclusion li { margin-bottom: 16px; }
+.scan-conclusion code { overflow-wrap: anywhere; }
+.scan-conclusion p, .scan-conclusion h4 { overflow-wrap: anywhere; }
+.scan-concerns { padding-top: 18px; margin-top: 20px; border-top: 1px solid var(--line); }
+.scan-concerns > ul { list-style: none; padding: 0; }
+.scan-concerns > ul > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.scan-concerns h4 { font-size: 16px; margin: 10px 0; }
+.scan-hypothesis { display: inline-block; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; font-weight: 700; color: var(--ink); background: var(--sky-soft); }
+.scan-concerns details code { display: block; white-space: pre-wrap; max-width: 100%; }
+.job-status { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 0; }
+.workflow-prerequisites { padding: 0 22px; }
+.workflow-prerequisites input { width: 100%; margin: 8px 0 14px; }
+.trace-link { display: inline-flex; margin: 12px 24px 24px; color: var(--accent, #16825f); font-weight: 600; }
+.ai-failure-explanation { margin: 0 24px 24px; padding-top: 16px; border-top: 1px solid var(--border, #d8e3de); }
+.ai-failure-explanation > div { margin-top: 16px; line-height: 1.5; }
+.ai-failure-explanation dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; }
+.ai-failure-explanation dt { font-weight: 700; }
+.ai-failure-explanation dd { margin: 0; overflow-wrap: anywhere; }
+.ai-failure-explanation small { display: block; margin-top: 12px; opacity: .8; }

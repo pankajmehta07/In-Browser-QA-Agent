@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY backend/requirements.txt backend/requirements.txt
+COPY python-services/requirements.txt python-services/requirements.txt
+RUN pip install --no-cache-dir -r backend/requirements.txt -r python-services/requirements.txt && python -m playwright install --with-deps chromium
+COPY backend backend
+COPY python-services python-services
+COPY server/migrations server/migrations
+COPY server/package.json server/package.json
+ENV QA_HEADLESS=true
+EXPOSE 4000
+CMD ["python", "-m", "uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "4000"]

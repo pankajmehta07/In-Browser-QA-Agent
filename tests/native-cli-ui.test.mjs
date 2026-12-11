@@ -1,0 +1,54 @@
+import { before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { chromium, expect } from '@playwright/test';
+let vite, browser, url;
+before(async () => {
+  vite = await createServer({ configFile: fileURLToPath(new URL('../apps/dashboard/vite.config.js', import.meta.url)),
+    root: fileURLToPath(new URL('../apps/dashboard', import.meta.url)), define: { 'import.meta.env.VITE_API_URL': JSON.stringify('/api') },
+    logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } });
+  await vite.listen(); url = `http://127.0.0.1:${vite.httpServer.address().port}`;
+  browser = await chromium.launch({ headless: true });
+});
+after(async () => { await browser?.close(); await vite?.close(); });
+test('full prototype exposes native CLI review, revision and execution without publishing', async t => {
+  const context = await browser.newContext(); t.after(() => context.close());
+  const page = await context.newPage(); const writes = []; let submitted;
+  let session = { id: 'cli-session', agentVersion: 4, goal: 'Verify login', targetUrl: 'http://127.0.0.1:5173/',
+    status: 'waiting_for_user', stage: 'review', cases: [], events: [], nativeActions: [], actionCount: 1,
+    options: { maxActions: 30 }, coverage: { status: 'partial' },
+    pending: { id: 'review-one', kind: 'cli_review', planDigest: 'bound-plan',
+      steps: [{ action: 'click', target: 'Login' }], review: { status: 'approved', reason: 'Observed control', issues: [] } } };
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('**/api/**', route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET') writes.push({ path, body: request.postDataJSON() });
+    if (path.endsWith('/auth/status')) return route.fulfill({ json: { enabled: false, authenticated: true, user: { role: 'owner' } } });
+    if (path.endsWith('/health')) return route.fulfill({ json: { ok: true } });
+    if (path.endsWith('/agent/sessions') && request.method() === 'POST') { submitted = request.postDataJSON(); return route.fulfill({ json: session }); }
+    if (path.endsWith('/respond')) {
+      session = { ...session, pending: { ...session.pending, id: 'review-two' } };
+      return route.fulfill({ json: session });
+    }
+    if (path.endsWith('/agent/sessions/cli-session')) return route.fulfill({ json: session });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Page Agent', exact: true }).click();
+  await page.getByLabel('Agent mode', { exact: true }).selectOption('native_cli');
+  await expect(page.getByLabel('Use saved login session')).toBeDisabled();
+  await page.getByLabel('Testing goal', { exact: true }).fill('Verify login');
+  await page.getByLabel('I own or am authorized to inspect this website').check();
+  await page.getByRole('button', { name: 'Start exploring' }).click();
+  await expect(page.getByRole('button', { name: 'Approve plan', exact: true })).toBeVisible();
+  assert.equal(submitted.agentMode, 'native_cli');
+  assert.equal(writes.length, 1);
+  await page.getByLabel('Revision feedback', { exact: true }).fill('Check the error message too');
+  await page.getByRole('button', { name: 'Request revision' }).click();
+  await expect.poll(() => writes.length).toBe(2);
+  assert.deepEqual(writes[1].body.answer, { decision: 'revise', feedback: 'Check the error message too', planDigest: 'bound-plan', overrideRejected: false });
+  assert.ok(writes.every(write => !write.path.includes('publish') && write.path !== '/api/tests'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});

@@ -2,8 +2,11 @@
 
 import asyncio
 import json
+from contextvars import ContextVar
 
 from core.ai_service import AiSettings, AiConfigurationError, AiRequestTooLargeError
+
+ACCOUNTING_STORE = ContextVar('native_cli_accounting_store', default=None)
 
 
 async def accounted_completion(router, *, provider, group, model, messages, options):
@@ -18,7 +21,7 @@ async def accounted_completion(router, *, provider, group, model, messages, opti
         raise AiRequestTooLargeError()
     reserved = len(encoded) + 512 + output_limit
     task = "cli_judge" if group.endswith("-judge") else "cli_proposer" if group.endswith("-proposer") else "cli_completion"
-    store = PostgresAiStore()
+    store = ACCOUNTING_STORE.get() or PostgresAiStore()
     identity = await store.reserve(settings.scope, task, model, reserved, settings.daily_budget)
     call_options = dict(options)
     if not any(key in call_options for key in ("max_tokens", "max_completion_tokens")):

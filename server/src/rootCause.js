@@ -41,6 +41,39 @@ export function explainFailure(result) {
     };
   }
 
+  if (failedStep.name.toLowerCase().startsWith("check that accessibility issue")) {
+    const issueRemains = /^\d+ affected element\(s\) remain:/i.test(failedStep.errorMessage || "");
+    return issueRemains ? {
+      title: "Accessibility issue remains",
+      summary: "The accessibility recheck completed, but the issue is still present on the page.",
+      likelyCause: /ARIA/i.test(failedStep.name)
+        ? "One or more elements still have an invalid ARIA relationship or structure."
+        : "One or more elements still violate the selected accessibility rule.",
+      recommendation: "Inspect the affected elements in the site analysis, correct their markup, and rerun this check.",
+      evidence: failedStep.errorMessage,
+    } : {
+      title: "Accessibility audit could not complete",
+      summary: "The accessibility tool stopped before it could determine whether the issue remains.",
+      likelyCause: failedStep.errorMessage || result.errorMessage || "Unknown audit error",
+      recommendation: "Retry the check and inspect the browser or server logs if the audit error persists.",
+      evidence: failedStep.errorMessage,
+    };
+  }
+
+  if (failedStep.finding) {
+    const finding = failedStep.finding;
+    return {
+      title: "Finding still present",
+      summary: `${finding.title} was detected on ${new URL(finding.url).pathname}.`,
+      likelyCause: finding.rule === "axe:image-alt"
+        ? "An image on this page lacks a usable text alternative."
+        : `The targeted check still reports: ${finding.observed}`,
+      recommendation: finding.recommendation,
+      expectedResult: finding.expected,
+      evidence: `${finding.evidence} on ${finding.url}. ${finding.observed}`,
+    };
+  }
+
   if (failedStep.name.toLowerCase().startsWith("check")) {
     return {
       title: "Assertion failed",

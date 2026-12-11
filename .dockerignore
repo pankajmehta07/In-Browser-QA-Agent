@@ -9,3 +9,15 @@ dist
 **/dist
 coverage
 npm-debug.log*
+**/.venv
+**/venv
+**/__pycache__
+**/.pytest_cache
+server/data
+server/server/data
+output
+results
+test-results
+playwright-report
+.playwright-cli
+**/*.key

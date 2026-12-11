@@ -1,4 +1,5 @@
 const { defineConfig } = require("@playwright/test");
+const port = Number(process.env.BROWSERQA_TARGET_TEST_PORT || 5183);
 
 module.exports = defineConfig({
   testDir: "./test",
@@ -9,15 +10,15 @@ module.exports = defineConfig({
   expect: { timeout: 5000 },
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:5183",
+    baseURL: `http://127.0.0.1:${port}`,
     browserName: "chromium",
     viewport: { width: 1440, height: 1000 },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5183 --strictPort",
-    url: "http://127.0.0.1:5183",
+    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
   },
 });
