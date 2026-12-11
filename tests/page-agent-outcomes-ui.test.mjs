@@ -61,3 +61,10 @@ test('a limit-stopped session is partial, not successful testing', async t => {
   await expect(page.getByText('Action budget exhausted', { exact: true })).toBeVisible();
   await expect(page.getByText('Testing completed within scope', { exact: true })).toHaveCount(0);
 });
+
+test('a previous revision does not hide a failed testing outcome', async t => {
+  const { page } = await open(t, { lastOperation: 'draft_refinement', summary: 'Old revision summary.',
+    outcome: { status: 'tests_failed', drafted: 1, executed: 1, passed: 0, failed: 1, blocked: 0, uncertain: 0 } });
+  await expect(page.getByRole('heading', { name: 'Checks failed', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Draft updated', exact: true })).toHaveCount(0);
+});
