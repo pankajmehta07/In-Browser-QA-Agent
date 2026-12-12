@@ -23,7 +23,7 @@ def failure_details(error, stage):
     code, message, recommendation = "cli_execution_failed", "Native CLI execution failed.", "Review the recorded actions and approved scope before starting another run."
     if stage == "configure":
         code, message, recommendation = "cli_provider_configuration", "The AI provider is not configured.", "Configure the existing AI provider in the API service, then start a new conversation."
-    elif "budget" in text:
+    elif "budget" in text and not any(hint in text for hint in ("429", "rate limit", "rate_limit", "ratelimit", "quota")):
         code, message, recommendation = "cli_budget_exhausted", "The CLI resource budget was exhausted.", "Review partial results and the configured session and daily limits."
     elif stage == "launch_browser":
         code, message, recommendation = "cli_browser_unavailable", "The browser runtime could not start.", "Install the Playwright Chromium browser and its system dependencies in the API environment."
@@ -35,8 +35,10 @@ def failure_details(error, stage):
         code, message, recommendation = "cli_provider_failure", "The AI planning or judging request failed.", "Check provider credentials, model availability, rate limits and service connectivity."
         if any(hint in text for hint in ("401", "invalid api key", "invalid_api_key", "authenticationerror")):
             code, message, recommendation = "cli_provider_authentication", "The AI provider rejected authentication.", "Check the configured provider API key in the API service; do not paste it into the conversation."
-        elif any(hint in text for hint in ("429", "rate limit", "ratelimit")):
+        elif any(hint in text for hint in ("429", "rate limit", "rate_limit", "ratelimit")):
             code, message, recommendation = "cli_provider_rate_limit", "The AI provider rate limit was reached.", "Wait for the provider cooldown before starting a new conversation; previous actions will not be replayed."
+        elif "quota" in text:
+            code, message, recommendation = "cli_provider_quota", "The AI provider quota was reached.", "Review the provider quota and reset time; this is separate from the application token budget."
         elif any(hint in text for hint in ("model_not_found", "model not found", "model does not exist")):
             code, message, recommendation = "cli_provider_model_unavailable", "The configured AI model is unavailable.", "Check the existing model configuration and provider account access."
     elif stage == "incomplete":

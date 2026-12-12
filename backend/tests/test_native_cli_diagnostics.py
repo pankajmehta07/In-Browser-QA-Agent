@@ -40,6 +40,8 @@ async def test_anonymous_cli_http_service_does_not_require_secure_saved_auth(mon
     ("judging", RuntimeError("401 invalid_api_key secret-key"), "cli_provider_authentication"),
     ("planning", RuntimeError("429 rate limit secret-key"), "cli_provider_rate_limit"),
     ("planning", RuntimeError("model_not_found secret-key"), "cli_provider_model_unavailable"),
+    ("planning", ValueError("AI provider rate limit reached. This is separate from the application token budget."), "cli_provider_rate_limit"),
+    ("planning", ValueError("AI provider daily quota reached. This is separate from the application token budget."), "cli_provider_quota"),
 ])
 async def test_cli_failure_reports_stage_and_safe_cause(monkeypatch, stage, error, code):
     monkeypatch.delenv("OIDC_ISSUER", raising=False)
