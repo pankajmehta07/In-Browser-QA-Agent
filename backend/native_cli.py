@@ -16,6 +16,34 @@ from backend.target_policy import assert_target_allowed
 
 
 def now(): return datetime.now(timezone.utc).isoformat()
+
+def failure_details(error, stage):
+    # Classify locally; never persist raw provider/browser exceptions or prompts.
+    text = str(error).lower()
+    code, message, recommendation = "cli_execution_failed", "Native CLI execution failed.", "Review the recorded actions and approved scope before starting another run."
+    if stage == "configure":
+        code, message, recommendation = "cli_provider_configuration", "The AI provider is not configured.", "Configure the existing AI provider in the API service, then start a new conversation."
+    elif "budget" in text:
+        code, message, recommendation = "cli_budget_exhausted", "The CLI resource budget was exhausted.", "Review partial results and the configured session and daily limits."
+    elif stage == "launch_browser":
+        code, message, recommendation = "cli_browser_unavailable", "The browser runtime could not start.", "Install the Playwright Chromium browser and its system dependencies in the API environment."
+    elif stage == "navigate":
+        code, message, recommendation = "cli_target_unreachable", "The authorized target could not be opened.", "Check target availability, DNS, network access and origin or redirect restrictions."
+    elif stage == "import_runtime":
+        code, message, recommendation = "cli_runtime_unavailable", "The native CLI runtime could not be imported.", "Install both backend and python-services dependencies in the API environment."
+    elif stage in {"planning", "judging"}:
+        code, message, recommendation = "cli_provider_failure", "The AI planning or judging request failed.", "Check provider credentials, model availability, rate limits and service connectivity."
+        if any(hint in text for hint in ("401", "invalid api key", "invalid_api_key", "authenticationerror")):
+            code, message, recommendation = "cli_provider_authentication", "The AI provider rejected authentication.", "Check the configured provider API key in the API service; do not paste it into the conversation."
+        elif any(hint in text for hint in ("429", "rate limit", "ratelimit")):
+            code, message, recommendation = "cli_provider_rate_limit", "The AI provider rate limit was reached.", "Wait for the provider cooldown before starting a new conversation; previous actions will not be replayed."
+        elif any(hint in text for hint in ("model_not_found", "model not found", "model does not exist")):
+            code, message, recommendation = "cli_provider_model_unavailable", "The configured AI model is unavailable.", "Check the existing model configuration and provider account access."
+    elif stage == "incomplete":
+        code, message, recommendation = "cli_incomplete", "The CLI stopped without a verified final outcome.", "Review partial evidence; no successful completion has been claimed."
+    return {"code": code, "stage": stage, "errorType": type(error).__name__,
+            "message": message, "recommendation": recommendation}
+
 def origin(url):
     part = urlsplit(url)
     return part.scheme, part.hostname, part.port or (443 if part.scheme == 'https' else 80)
@@ -53,6 +81,7 @@ class CliInteraction:
         self.agent, self.row = agent, session
         self.approved = []
         self.done = False
+        self.stopped = False
         self.private_inputs = set()
     def redact(self, value):
         text = str(value)
@@ -66,6 +95,10 @@ class CliInteraction:
     async def checkpoint(self):
         current = await self.agent.store.get_record('page_agent', self.row['id'])
         if not current or current['status'] in {'cancelled', 'interrupted'}: raise asyncio.CancelledError()
+    async def stage(self, stage):
+        await self.checkpoint()
+        self.row['stage'] = stage
+        await self.agent.save(self.row)
     async def observation(self, url, title, count):
         await self.checkpoint()
         self.row.update(stage='planning', currentUrl=public_url(url), pageTitle=title[:200])
@@ -89,6 +122,7 @@ class CliInteraction:
         try: decision, feedback = await future
         finally: self.agent.pending.pop(self.row['id'], None)
         self.approved = raw if decision == 'approve' else []
+        self.stopped = decision == 'stop'
         self.row.update(status='running', pending=None, stage='executing' if self.approved else 'planning')
         await self.agent.save(self.row)
         return decision, feedback
@@ -217,23 +251,32 @@ class NativeCliAgent:
         try:
             async with self.capacity:
                 await asyncio.wait_for(self.execute(row, hook), timeout=row['options']['timeoutSeconds'])
-            row.update(status='completed', stage='done', pending=None,
-                summary=row.get('summary') or 'CLI stopped without a verified final outcome. Review recorded actions; coverage remains partial.')
+            if hook.stopped:
+                row.update(status='cancelled', pending=None)
+            elif hook.done:
+                row.update(status='completed', stage='done', pending=None)
+            else:
+                row['stage'] = 'incomplete'
+                raise ValueError('No verified final outcome.')
         except asyncio.CancelledError:
             row.update(status='interrupted' if row.get('pendingAction') else 'cancelled', pending=None)
-        except Exception:
+        except Exception as error:
+            failure = failure_details(error, row['stage'])
             row.update(status='interrupted' if row.get('pendingAction') else 'failed', pending=None,
-                error='Native CLI stopped. Check provider configuration, budgets and authorization. An uncertain action will not be replayed.')
+                nativeFailure=failure, error=failure['message'])
+            if row.get('pendingAction'):
+                row['uncertainAction'] = True
         finally:
             row['updatedAt'] = now()
             if await self.store.get_record('page_agent', identity): await self.store.put_record('page_agent', identity, copy.deepcopy(row))
             self.pending.pop(identity, None); self.write_permits.pop(identity, None)
             self.changed[identity].set(); self.tasks.pop(identity, None)
     async def execute(self, row, hook):
+        row['stage'] = 'configure'
         if not getattr(self.ai, 'api_key', ''): raise ValueError('Configure the existing AI provider before using CLI mode.')
+        row['stage'] = 'import_runtime'
         module, browser = native()
         from core.ai_accounting import ACCOUNTING_STORE
-        from core.target_sessions import canonical_origin
         from utils.logger import LOG_REDACTOR
         accounting = ACCOUNTING_STORE.set(CliBudgetStore(self.store, row))
         logging = LOG_REDACTOR.set(lambda _message: 'Native CLI event (details available in the authorized conversation).')
@@ -241,8 +284,10 @@ class NativeCliAgent:
         try:
             # Reuse native origin/redirect/WebSocket/service-worker protections,
             # but start with empty storage rather than any saved credentials.
+            row['stage'] = 'launch_browser'
+            parts = urlsplit(row['targetUrl'])
             session = await browser.launch_browser(headless=True,
-                storage_state={'cookies': [], 'origins': []}, allowed_origin=canonical_origin(row['targetUrl']))
+                allowed_origin=f'{parts.scheme}://{parts.netloc}')
             async def guard(route):
                 request = route.request
                 try:
@@ -257,12 +302,12 @@ class NativeCliAgent:
             await session.page.context.route('**/*', guard)
             async def cancel_download(download): await download.cancel()
             session.page.on('download', cancel_download)
-            row.update(status='running', stage='observe')
+            row.update(status='running', stage='navigate')
             await self.save(row)
             row['actionCount'] += 1
             row['pendingAction'] = {'action': 'goto', 'target': public_url(row['targetUrl'])}
             await self.save(row)
-            if not await browser.navigate_to(session.page, row['targetUrl']): raise ValueError('Target could not be opened.')
+            if not await browser.navigate_to(session.page, row['targetUrl'], raise_errors=True): raise ValueError('Target could not be opened.')
             row['pendingAction'] = None
             await self.save(row)
             await module.process_natural_language_instruction(session, row['goal'], False,

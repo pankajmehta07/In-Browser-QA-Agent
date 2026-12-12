@@ -43,6 +43,11 @@ export function NativeCliEvidence({ session }) {
       <p className="pa-muted">{session.currentUrl || session.targetUrl}</p>
       {session.summary && <p>{session.summary}</p>}
       {session.error && <p role="alert">{session.error}</p>}
+      {session.nativeFailure && <dl>
+        <dt>Failed stage</dt><dd>{session.nativeFailure.stage}</dd>
+        <dt>Diagnostic</dt><dd>{session.nativeFailure.code} ({session.nativeFailure.errorType})</dd>
+        <dt>Recommended action</dt><dd>{session.nativeFailure.recommendation}</dd>
+      </dl>}
       {(session.blockedRequests || []).length > 0 && <details><summary>Blocked requests ({session.blockedRequests.length})</summary><ul>{session.blockedRequests.map((request, index) => <li key={index}>{request.method} {request.url}: {request.reason}</li>)}</ul></details>}
       {session.uncertainAction && <p role="alert">Action completion is uncertain. Inspect the website before starting another run.</p>}
       {(session.uncertainAction || session.pendingAction) && !['queued', 'running', 'waiting_for_user', 'waiting_for_provider'].includes(session.status) &&

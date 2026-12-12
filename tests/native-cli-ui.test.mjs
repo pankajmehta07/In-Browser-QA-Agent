@@ -4,6 +4,40 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium, expect } from '@playwright/test';
 let vite, browser, url;
+
+test('native startup failure exposes safe diagnostics without misleading terminal controls', async t => {
+  const context = await browser.newContext(); t.after(() => context.close());
+  const page = await context.newPage();
+  const session = { id: 'startup-failure', agentVersion: 4, goal: 'Inspect Add User', targetUrl: 'http://target-app:5173/',
+    status: 'failed', stage: 'launch_browser', cases: [], events: [], nativeActions: [],
+    actionCount: 0, options: { maxActions: 30 }, coverage: { status: 'partial' }, pending: null,
+    error: 'The browser runtime could not start.',
+    nativeFailure: { code: 'cli_browser_unavailable', stage: 'launch_browser', errorType: 'Error',
+      recommendation: 'Install Playwright Chromium in the API environment.' } };
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/health')) return route.fulfill({ json: { ok: true } });
+    if (path.endsWith('/auth/status')) return route.fulfill({ json: { enabled: false, authenticated: true, user: { role: 'owner' } } });
+    if (path.endsWith('/agent/sessions') && route.request().method() === 'POST') return route.fulfill({ json: session });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Page Agent', exact: true }).click();
+  await page.getByLabel('Agent mode', { exact: true }).selectOption('native_cli');
+  await page.getByLabel('Testing goal', { exact: true }).fill(session.goal);
+  await page.getByLabel('I own or am authorized to inspect this website').check();
+  await page.getByRole('button', { name: 'Start exploring' }).click();
+  await expect(page.getByText(session.error, { exact: true })).toBeVisible();
+  await expect(page.getByText(session.nativeFailure.recommendation, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve plan', exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: 'Evidence and tests', exact: true }).click();
+  await expect(page.getByText(session.nativeFailure.recommendation, { exact: true })).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
 before(async () => {
   vite = await createServer({ configFile: fileURLToPath(new URL('../apps/dashboard/vite.config.js', import.meta.url)),
     root: fileURLToPath(new URL('../apps/dashboard', import.meta.url)), define: { 'import.meta.env.VITE_API_URL': JSON.stringify('/api') },
