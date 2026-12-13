@@ -369,6 +369,8 @@ async def process_natural_language_instruction(
             log_warning(f"LLM response remained unusable after retry: {error}")
             if consecutive_response_failures >= 2 or final_response_only:
                 log_error("Stopping after repeated unusable LLM responses or exhausted planning budget.")
+                if interaction is not None:
+                    raise
                 break
             feedback = " ".join(filter(None, [
                 feedback,
@@ -380,6 +382,8 @@ async def process_natural_language_instruction(
             continue
         except Exception as error:
             log_error(f"Could not interpret the instruction: {error}")
+            if interaction is not None:
+                raise
             return
 
         consecutive_response_failures = 0
@@ -439,6 +443,8 @@ async def process_natural_language_instruction(
 
         review = None
         if interaction is not None or not is_read_only_navigation(parse_result.steps, known_urls):
+            if interaction is not None and hasattr(interaction, "stage"):
+                await interaction.stage("judging")
             review = await judge_plan(
                 instruction, parse_result.steps, snapshot, page_title, page_text,
                 proposed_by=response.proposed_by,

@@ -114,6 +114,13 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0,
         if allowed_origin is None or canonical_origin(allowed_origin) != allowed_origin:
             raise SessionError("Authenticated browser state requires its exact approved origin.")
         storage_state = validate_state(storage_state, allowed_origin)
+    elif allowed_origin is not None:
+        from urllib.parse import urlsplit
+        from parser.test_configuration import TestConfiguration
+        TestConfiguration(target_url=allowed_origin)
+        parts = urlsplit(allowed_origin)
+        if parts.path or parts.query or parts.fragment:
+            raise ValueError("Anonymous browser scope requires an exact HTTP(S) origin.")
 
     if not headless and sys.platform.startswith("linux"):
         # check if a display is already available
@@ -135,13 +142,17 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0,
             args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
                   "--disable-blink-features=AutomationControlled"],
         )
-        if storage_state is None:
+        if storage_state is None and allowed_origin is None:
             page = await browser.new_page()
         else:
             context = await browser.new_context(storage_state=storage_state, service_workers="block", accept_downloads=False)
             async def scoped_request(route):
                 try:
-                    permitted = canonical_origin(route.request.url) == allowed_origin
+                    if storage_state is not None:
+                        permitted = canonical_origin(route.request.url) == allowed_origin
+                    else:
+                        from core.plan_lifecycle import origin
+                        permitted = origin(route.request.url) == origin(allowed_origin)
                 except ValueError:
                     permitted = False
                 if permitted:
@@ -178,7 +189,7 @@ async def launch_browser(headless: bool = True, *, slow_mo: int = 0,
     return BrowserSession(playwright=playwright, browser=browser, page=page, xvfb_process=xvfb_process,)
 
 
-async def navigate_to(page: Page, url: str, timeout_ms: int = 30000, *, private: bool = False) -> bool:
+async def navigate_to(page: Page, url: str, timeout_ms: int = 30000, *, private: bool = False, raise_errors: bool = False) -> bool:
     """
     Navigate to a URL and wait for the document to become available.
     Returns True on success, False on failure.
@@ -210,6 +221,8 @@ async def navigate_to(page: Page, url: str, timeout_ms: int = 30000, *, private:
 
     except Exception as error:
         log_error("Authenticated target navigation failed." if private else f"Navigation failed: {error}")
+        if raise_errors:
+            raise
         return False
 
 

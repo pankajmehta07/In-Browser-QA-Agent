@@ -71,3 +71,43 @@ class TargetSessionBrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await fresh.page.evaluate("window.auth"))
         finally:
             await close_browser(fresh)
+
+
+@unittest.skipUnless(os.getenv("RUN_PLAN_BROWSER_TESTS") == "1", "Opt-in local Chromium")
+class AnonymousScopeBrowserTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.2", 0), Handler)
+        cls.server.requests = []
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.origin = f"http://127.0.0.2:{cls.server.server_port}"
+        cls.foreign = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.foreign.requests = []
+        cls.foreign_thread = threading.Thread(target=cls.foreign.serve_forever, daemon=True)
+        cls.foreign_thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+        cls.foreign.shutdown()
+        cls.foreign.server_close()
+        cls.foreign_thread.join()
+
+    async def test_http_anonymous_scope_keeps_storage_empty_and_blocks_other_origins(self):
+        session = await launch_browser(allowed_origin=self.origin)
+        self.addAsyncCleanup(close_browser, session)
+        await session.page.goto(self.origin)
+        self.assertIsNone(await session.page.evaluate("window.auth"))
+        self.assertEqual(await session.page.context.cookies(), [])
+        self.assertFalse(await session.page.evaluate(
+            "url => fetch(url).then(() => true).catch(() => false)",
+            f"http://127.0.0.1:{self.foreign.server_port}/foreign"))
+        self.assertEqual(self.foreign.requests, [])
+
+    async def test_saved_state_still_refuses_nonstandard_http_origins(self):
+        from core.target_sessions import SessionError
+        with self.assertRaises(SessionError):
+            await launch_browser(storage_state={"cookies": [], "origins": []}, allowed_origin=self.origin)

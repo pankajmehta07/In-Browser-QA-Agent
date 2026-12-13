@@ -28,6 +28,7 @@ import {
 import "./style.css";
 import "./workspace-theme.css";
 import "./demo-compat.css";
+import { recordId } from "./recordId.js";
 
 const initialUsers = [
   {
@@ -304,7 +305,7 @@ export default function App() {
     setActivity((current) =>
       [
         {
-          id: crypto.randomUUID(),
+          id: recordId(),
           title,
           context,
           at: new Date().toISOString(),
@@ -350,7 +351,7 @@ export default function App() {
     const existing = projects.find((item) => item.id === draft.id);
     const project = {
       ...draft,
-      id: draft.id || crypto.randomUUID(),
+      id: draft.id || recordId(),
       name: draft.name.trim(),
       progress:
         draft.status === "Not Started"
@@ -471,7 +472,7 @@ export default function App() {
     }
     const task = {
       ...draft,
-      id: draft.id || crypto.randomUUID(),
+      id: draft.id || recordId(),
       name: draft.name.trim(),
     };
     setTasks((current) =>

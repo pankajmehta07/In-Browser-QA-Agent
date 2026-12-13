@@ -25,9 +25,9 @@ async def test_real_cli_loop_waits_for_review_then_observes_and_executes(monkeyp
             body = b'<title>Local CLI fixture</title><button onclick="this.nextElementSibling.hidden=false">Reveal result</button><h1 hidden>Result ready</h1><script>fetch("/forbidden",{method:"POST"}).catch(()=>{})</script>'
             self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(body)
         def log_message(self, *_args): pass
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server = ThreadingHTTPServer(('127.0.0.2', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
-    target = f'http://127.0.0.1:{server.server_port}'
+    target = f'http://127.0.0.2:{server.server_port}'
     monkeypatch.delenv('AGENT_ALLOWED_ORIGINS', raising=False)
     monkeypatch.delenv('OIDC_ISSUER', raising=False)
     monkeypatch.setenv('AGENT_ALLOW_LOOPBACK', 'true')
