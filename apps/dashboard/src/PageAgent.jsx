@@ -208,7 +208,7 @@ export function PageAgent({ initialSessionId, initialAdaptiveGoal, onPublished, 
     if (!fresh && matches.length) { await selectSession(matches[0].id); return; }
     setBusy(true); setError("");
     try {
-      const created = await apiRequest("/agent/sessions", jsonRequest("POST", { targetUrl: url, goal, authorized, useSavedSession, ...(agentMode === "llm_v3" ? { agentMode, agentOptions: v3Options(url, limits, v3Scope) } : ["llm_v2", "native_cli"].includes(agentMode) ? { agentMode, agentOptions: limits } : {}) }));
+      const created = await apiRequest("/agent/sessions", jsonRequest("POST", { targetUrl: url, goal, authorized, useSavedSession, ...(agentMode === "llm_v3" ? { agentMode, agentOptions: v3Options(url, limits, v3Scope) } : ["llm_v2", "native_cli"].includes(agentMode) ? { agentMode, agentOptions: agentMode === "native_cli" ? { ...limits, tokenBudget: 500000 } : limits } : {}) }));
       setSession(created); setShowComposer(false); setMobileTab("conversation");
       await refreshList();
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }

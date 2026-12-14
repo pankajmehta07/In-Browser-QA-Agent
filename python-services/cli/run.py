@@ -314,6 +314,9 @@ async def process_natural_language_instruction(
         snapshot = await extract_accessibility_tree(session.page)
         if not snapshot:
             log_error("Could not extract page context for the LLM.")
+            if interaction is not None and hasattr(interaction, "observation_failed"):
+                await interaction.observation_failed()
+                continue
             return
 
         try:
@@ -366,6 +369,8 @@ async def process_natural_language_instruction(
             )
         except InvalidLlmResponseError as error:
             consecutive_response_failures += 1
+            if interaction is not None and hasattr(interaction, "invalid_response"):
+                await interaction.invalid_response(error)
             log_warning(f"LLM response remained unusable after retry: {error}")
             if consecutive_response_failures >= 2 or final_response_only:
                 log_error("Stopping after repeated unusable LLM responses or exhausted planning budget.")
@@ -527,10 +532,15 @@ async def process_natural_language_instruction(
             try:
                 if interaction is not None:
                     await interaction.before_action(step)
-                run_result, root_cause = await run_steps(
-                    session.page, [step], allow_llm_fallback=False, attempted_clicks=attempted_clicks,
-                )
+                if interaction is not None and hasattr(interaction, "execute_step"):
+                    run_result, root_cause = await interaction.execute_step(session.page, step, attempted_clicks)
+                else:
+                    run_result, root_cause = await run_steps(
+                        session.page, [step], allow_llm_fallback=False, attempted_clicks=attempted_clicks,
+                    )
             except RepeatedClickError as error:
+                if interaction is not None and hasattr(interaction, "action_blocked"):
+                    await interaction.action_blocked()
                 feedback = str(error)
                 log_warning(f"Plan step {step_index} blocked before execution: {feedback}")
                 plan_failed = True

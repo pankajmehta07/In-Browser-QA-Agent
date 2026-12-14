@@ -1,5 +1,7 @@
 import time
 import hashlib
+from contextvars import ContextVar
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 from playwright.async_api import Locator, Page, expect
 
@@ -33,6 +35,17 @@ class _UnresolvedElementError(Exception):
 
 class RepeatedClickError(Exception):
     """A guarded click was already attempted in the same control/form context."""
+
+
+@dataclass
+class ActionExecutionState:
+    dispatch_started: bool = False
+    error_type: str | None = None
+
+
+ACTION_EXECUTION_STATE: ContextVar[ActionExecutionState | None] = ContextVar(
+    "action_execution_state", default=None,
+)
 
 
 async def _click_fingerprint(locator: Locator) -> str:
@@ -133,6 +146,7 @@ async def _execute_step(
     Returns a StepExecutionResult, except for a click blocked by the optional repeat guard.
     """
     start = time.time()
+    execution = ACTION_EXECUTION_STATE.get()
 
     try:
         root = await resolve_scope(page, step.scope)
@@ -164,9 +178,13 @@ async def _execute_step(
             **extra,
         )
 
-    except RepeatedClickError:
+    except RepeatedClickError as error:
+        if execution is not None:
+            execution.error_type = type(error).__name__
         raise
     except _UnresolvedElementError as error:
+        if execution is not None:
+            execution.error_type = type(error).__name__
         # element not found after all tiers 
         duration_ms = int((time.time() - start) * 1000)
         return StepExecutionResult(
@@ -185,6 +203,8 @@ async def _execute_step(
         )
 
     except Exception as error:
+        if execution is not None:
+            execution.error_type = type(error).__name__
         duration_ms = int((time.time() - start) * 1000)
 
         return StepExecutionResult(
@@ -231,6 +251,11 @@ async def _action_type(page: Page | Locator, target: str, value: str) -> dict:
     """
     field = page.get_by_label(target)
     await field.wait_for(state="visible", timeout=5000)
+    execution = ACTION_EXECUTION_STATE.get()
+    if execution is not None:
+        await expect(field).to_be_enabled(timeout=5000)
+        await expect(field).to_be_editable(timeout=5000)
+        execution.dispatch_started = True
     await field.fill(value)
 
     selector = f"label={target}"
@@ -251,14 +276,18 @@ async def _action_click(
     Tier 3 — similarity
     Tier 4 — LLM stub
     """
-    resolution = await resolve_button(page, target, allow_llm_fallback, scope=scope)
+    execution = ACTION_EXECUTION_STATE.get()
+    locator_options = {"case_sensitive": False} if execution is not None else {}
+    resolution = await resolve_button(page, target, allow_llm_fallback, scope=scope, **locator_options)
     if not resolution.resolved_name:
         raise _UnresolvedElementError(
             target, f'Could not resolve button or link "{target}" after {len(resolution.attempts)} tier(s). '
             f'Strategy: {resolution.resolution_strategy}.',
         )
     root = await resolve_scope(page, scope)
-    locator = await find_interactive_locator(root, resolution.resolved_role, resolution.resolved_name)
+    locator = await find_interactive_locator(root, resolution.resolved_role, resolution.resolved_name, **locator_options)
+    if execution is not None:
+        await locator.click(trial=True, timeout=5000)
     if attempted_clicks is not None:
         fingerprint = await _click_fingerprint(locator)
         if fingerprint in attempted_clicks:
@@ -268,6 +297,9 @@ async def _action_click(
                 "Use an observed scope for a different control, or correct inputs after validation failure."
             )
         attempted_clicks.add(fingerprint)
+    if execution is not None:
+        # A failed real click may already have dispatched; never infer safety from its error text.
+        execution.dispatch_started = True
     await locator.click()
 
     return {

@@ -480,6 +480,22 @@ def create_app(*, upstream_url=None, transport=None, start_worker=None, store=No
         except ValueError as error:
             return api_error("STALE_AGENT_PROMPT", str(error), 409)
 
+    @app.post("/agent/sessions/{session_id}/cli-inputs/{input_id}")
+    async def cli_input_value(session_id: str, input_id: str, request: Request):
+        data = await request.json()
+        if not isinstance(data, dict) or type(data.get('revealSensitive', False)) is not bool:
+            return api_error("INVALID_CLI_INPUT_REQUEST", "revealSensitive must be a boolean.")
+        try:
+            value = await page_agent_service.native_agent().input_value(
+                session_id, input_id, data.get('revealSensitive', False))
+            response = JSONResponse(value)
+        except LookupError as error:
+            response = api_error("NOT_FOUND", str(error), 404)
+        except ValueError as error:
+            response = api_error("CLI_INPUT_UNAVAILABLE", str(error), 410)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
     @app.delete("/agent/sessions/{session_id}")
     async def delete_agent_session(session_id: str):
         try:

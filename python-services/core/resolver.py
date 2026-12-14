@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import re
 from typing import Literal
 from playwright.async_api import Locator, Page
 
@@ -92,6 +93,8 @@ async def resolve_button(
     target_name: str,
     allow_llm_fallback: bool = True,
     scope: ActionScope | None = None,
+    *,
+    case_sensitive: bool = True,
 ) -> ResolutionResult:
     """
     Try to resolve a button or link name through four tiers:
@@ -119,7 +122,7 @@ async def resolve_button(
     )
 
     try:
-        role = await _find_interactive_role(root, target_name)
+        role = await _find_interactive_role(root, target_name, case_sensitive=case_sensitive)
 
         tier1.status     = "passed"
         tier1.confidence = 1.0
@@ -161,7 +164,7 @@ async def resolve_button(
         mapping = await find_approved_mapping(target_name)
 
         if mapping:
-            role = await _find_interactive_role(root, mapping["new_target"])
+            role = await _find_interactive_role(root, mapping["new_target"], case_sensitive=case_sensitive)
             tier2.status           = "passed"
             tier2.confidence       = 1.0
             tier2.approved_mapping = {
@@ -235,7 +238,7 @@ async def resolve_button(
 
                 if best_score >= SIMILARITY_THRESHOLD:
                     role = "link" if best_node.role == "link" else "button"
-                    await find_interactive_locator(root, role, best_node.name)
+                    await find_interactive_locator(root, role, best_node.name, case_sensitive=case_sensitive)
                     tier3.status = "passed"
                     attempts.append(tier3)
 
@@ -334,7 +337,7 @@ async def resolve_button(
             if resolved_name:
                 # verify it actually exists on the page
                 try:
-                    role = await _find_interactive_role(root, resolved_name)
+                    role = await _find_interactive_role(root, resolved_name, case_sensitive=case_sensitive)
 
                     tier4.status         = "passed"
                     tier4.confidence     = 0.75
@@ -418,10 +421,11 @@ async def resolve_scope(page: Page, scope: ActionScope | None) -> Page | Locator
 
 async def _find_interactive_role(
     page: Page | Locator, name: str,
+    *, case_sensitive: bool = True,
 ) -> Literal["button", "link"]:
     for role in ("button", "link"):
         try:
-            await find_interactive_locator(page, role, name)
+            await find_interactive_locator(page, role, name, case_sensitive=case_sensitive)
             return role
         except Exception:
             if role == "link":
@@ -431,8 +435,10 @@ async def _find_interactive_role(
 
 async def find_interactive_locator(
     page: Page | Locator, role: Literal["button", "link"], name: str,
+    *, case_sensitive: bool = True,
 ) -> Locator:
-    locator = page.get_by_role(role, name=name, exact=True).filter(visible=True)
+    matcher = name if case_sensitive else re.compile(rf"^{re.escape(name)}$", re.IGNORECASE)
+    locator = page.get_by_role(role, name=matcher, exact=True).filter(visible=True)
     await locator.first.wait_for(state="visible", timeout=1000)
     if await locator.count() > 1:
         destinations = await locator.evaluate_all(
